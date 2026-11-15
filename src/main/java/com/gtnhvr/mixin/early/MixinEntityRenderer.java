@@ -22,8 +22,12 @@ public abstract class MixinEntityRenderer {
     private void gtnhvr$noPauseOnLostFocusInVR(float partialTicks, CallbackInfo ci) {
         if (OpenXRRuntime.isSessionRunning()) {
             Minecraft mc = Minecraft.getMinecraft();
-            if (mc != null && mc.gameSettings != null && mc.gameSettings.pauseOnLostFocus) {
-                mc.gameSettings.pauseOnLostFocus = false;
+            if (mc != null) {
+                if (mc.gameSettings != null && mc.gameSettings.pauseOnLostFocus) {
+                    mc.gameSettings.pauseOnLostFocus = false;
+                }
+                mc.displayWidth = VRGuiRenderer.VR_GUI_WIDTH;
+                mc.displayHeight = VRGuiRenderer.VR_GUI_HEIGHT;
             }
         }
     }
@@ -97,11 +101,21 @@ public abstract class MixinEntityRenderer {
             VRGuiRenderer.begin(VRGuiRenderer.getCaptureWidth(), VRGuiRenderer.getCaptureHeight(), mainMenu);
         }
 
-        if (OpenXRRuntime.isSessionRunning() && VRGuiRenderer.isCapturing() && screen != null) {
-            mouseX = VRGuiRenderer.mapMouseXToLogicalScreen(mouseX, screen.width);
-            mouseY = VRGuiRenderer.mapMouseYToLogicalScreen(mouseY, screen.height);
+        int targetMouseX = mouseX;
+        int targetMouseY = mouseY;
+        if (OpenXRRuntime.isSessionRunning()) {
+            com.gtnhvr.VRControllerHandler h = com.gtnhvr.VRControllerHandler.getInstance();
+            if (h != null && h.isPointerActive() && mc != null) {
+                net.minecraft.client.gui.ScaledResolution scaled =
+                        new net.minecraft.client.gui.ScaledResolution(mc, VRGuiRenderer.VR_GUI_WIDTH, VRGuiRenderer.VR_GUI_HEIGHT);
+                int scaledW = scaled.getScaledWidth();
+                int scaledH = scaled.getScaledHeight();
+                targetMouseX = h.getPointerScreenX() * scaledW / VRGuiRenderer.VR_GUI_WIDTH;
+                targetMouseY = scaledH - h.getPointerGlY() * scaledH / VRGuiRenderer.VR_GUI_HEIGHT - 1;
+            }
         }
-        screen.drawScreen(mouseX, mouseY, partialTicks);
+
+        screen.drawScreen(targetMouseX, targetMouseY, partialTicks);
     }
 
     // Keep the capture open until updateCameraAndRender TAIL: NEI and other Forge GUI listeners

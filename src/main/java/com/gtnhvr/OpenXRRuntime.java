@@ -311,6 +311,11 @@ public final class OpenXRRuntime {
             }
 
             VRControllerHandler.getInstance().update(session, localSpace, frameState.predictedDisplayTime());
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc != null && (mc.displayWidth != com.gtnhvr.gui.VRGuiRenderer.VR_GUI_WIDTH || mc.displayHeight != com.gtnhvr.gui.VRGuiRenderer.VR_GUI_HEIGHT)) {
+                mc.displayWidth = com.gtnhvr.gui.VRGuiRenderer.VR_GUI_WIDTH;
+                mc.displayHeight = com.gtnhvr.gui.VRGuiRenderer.VR_GUI_HEIGHT;
+            }
             return true;
         } catch (Throwable t) {
             GTNHVRLog.warn("OpenXR prepareFrame error: %s", t);
@@ -363,9 +368,6 @@ public final class OpenXRRuntime {
         if (prevScissor) {
             GLStateManager.glDisable(GL11.GL_SCISSOR_TEST);
         }
-
-        IntBuffer prevViewport = BufferUtils.createIntBuffer(16);
-        GLStateManager.glGetInteger(GL11.GL_VIEWPORT, prevViewport);
 
         net.minecraft.client.shader.Framebuffer origFb = getMinecraftFramebuffer(mc);
 
@@ -460,7 +462,7 @@ public final class OpenXRRuntime {
             vrStereoActive = false;
 
             GLStateManager.glBindFramebuffer(GL30.GL_FRAMEBUFFER, desktopFbo);
-            GLStateManager.glViewport(prevViewport.get(0), prevViewport.get(1), prevViewport.get(2), prevViewport.get(3));
+            GLStateManager.glViewport(0, 0, desktopW, desktopH);
             if (prevScissor) {
                 GLStateManager.glEnable(GL11.GL_SCISSOR_TEST);
             }
@@ -470,7 +472,8 @@ public final class OpenXRRuntime {
     private static void renderStereoOverlays(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, int screenTex, int screenW, int screenH, float partialTicks) {
         if (mc == null || eyes == null || eyeIndex < 0 || eyeIndex >= eyes.length) return;
 
-        GLStateManager.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        // Narrowed state mask eliminates 2x per-frame driver state serialization stalls in VR render loop
+        GLStateManager.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_SCISSOR_BIT);
         GLStateManager.glPushMatrix();
         try {
             // Unbind any active shader program
@@ -1117,6 +1120,13 @@ public final class OpenXRRuntime {
         try { if (instance != null) { xrDestroyInstance(instance); instance = null; } } catch (Throwable ignored) {}
         session = null; localSpace = null; instance = null; eyes = null; eyeFramebuffers = null;
         initialized = false; sessionRunning = false; sessionBegun = false; frameBegun = false;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null) {
+            try {
+                mc.displayWidth = org.lwjglx.opengl.Display.getWidth();
+                mc.displayHeight = org.lwjglx.opengl.Display.getHeight();
+            } catch (Throwable ignored) {}
+        }
     }
 
     private static void check(int result, String op) {

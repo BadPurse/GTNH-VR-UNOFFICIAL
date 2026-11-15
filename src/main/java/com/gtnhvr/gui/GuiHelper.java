@@ -142,8 +142,100 @@ public final class GuiHelper {
         }
     }
 
-    public static boolean hasAnyFocusedTextField(GuiScreen screen) {
+    private static final java.util.concurrent.ConcurrentHashMap<Class<?>, Field[]> classFieldsCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Class<?>, Boolean> candidateClassCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Class<?>, Method> focusMethodCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Method NO_METHOD;
+    private static Field creativeSearchField = null;
+    private static Field repairNameField = null;
+
+    static {
+        Method m = null;
+        try { m = Object.class.getMethod("hashCode"); } catch (Throwable ignored) {}
+        NO_METHOD = m;
+
+        try {
+            creativeSearchField = net.minecraft.client.gui.inventory.GuiContainerCreative.class.getDeclaredField("field_147062_A");
+            creativeSearchField.setAccessible(true);
+        } catch (Throwable t1) {
+            try {
+                creativeSearchField = net.minecraft.client.gui.inventory.GuiContainerCreative.class.getDeclaredField("searchField");
+                creativeSearchField.setAccessible(true);
+            } catch (Throwable ignored) {}
+        }
+        try {
+            repairNameField = net.minecraft.client.gui.GuiRepair.class.getDeclaredField("field_147091_w");
+            repairNameField.setAccessible(true);
+        } catch (Throwable t1) {
+            try {
+                repairNameField = net.minecraft.client.gui.GuiRepair.class.getDeclaredField("nameField");
+                repairNameField.setAccessible(true);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static Field[] getCachedFields(Class<?> clz) {
+        if (clz == null || clz == Object.class) return new Field[0];
+        return classFieldsCache.computeIfAbsent(clz, c -> {
+            try {
+                Field[] fields = c.getDeclaredFields();
+                for (Field f : fields) {
+                    try {
+                        f.setAccessible(true);
+                    } catch (Throwable ignored) {}
+                }
+                return fields;
+            } catch (Throwable t) {
+                return new Field[0];
+            }
+        });
+    }
+
+    public static boolean isKnownContainerWithoutTextField(GuiScreen screen) {
         if (screen == null) return false;
+        if (screen instanceof net.minecraft.client.gui.inventory.GuiInventory
+                || screen instanceof net.minecraft.client.gui.inventory.GuiChest
+                || screen instanceof net.minecraft.client.gui.inventory.GuiCrafting
+                || screen instanceof net.minecraft.client.gui.inventory.GuiFurnace
+                || screen instanceof net.minecraft.client.gui.inventory.GuiDispenser
+                || screen instanceof net.minecraft.client.gui.GuiHopper
+                || screen instanceof net.minecraft.client.gui.inventory.GuiBrewingStand
+                || screen instanceof net.minecraft.client.gui.inventory.GuiBeacon
+                || screen instanceof net.minecraft.client.gui.GuiEnchantment
+                || screen instanceof com.gtnhvr.gui.VRPauseMenuScreen) {
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isScreenHoldingTarget(GuiScreen screen, Object target) {
+        if (screen == null || target == null) return false;
+        if (screen instanceof net.minecraft.client.gui.GuiChat chat) {
+            try {
+                Field f = net.minecraft.client.gui.GuiChat.class.getDeclaredField("inputField");
+                f.setAccessible(true);
+                return f.get(chat) == target;
+            } catch (Throwable ignored) {}
+        }
+        if (screen instanceof net.minecraft.client.gui.inventory.GuiContainerCreative creative) {
+            if (creativeSearchField != null) {
+                try {
+                    return creativeSearchField.get(creative) == target;
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (screen instanceof net.minecraft.client.gui.GuiRepair repair) {
+            if (repairNameField != null) {
+                try {
+                    return repairNameField.get(repair) == target;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasAnyFocusedTextField(GuiScreen screen) {
+        if (screen == null || isKnownContainerWithoutTextField(screen)) return false;
 
         if (getFocusedTextField(screen) != null) {
             return true;
@@ -152,7 +244,8 @@ public final class GuiHelper {
     }
 
     private static boolean screenContainsObject(GuiScreen screen, Object target) {
-        if (screen == null || target == null) return false;
+        if (screen == null || target == null || isKnownContainerWithoutTextField(screen)) return false;
+        if (isScreenHoldingTarget(screen, target)) return true;
         java.util.IdentityHashMap<Object, Boolean> visited = new java.util.IdentityHashMap<>();
         return containsScreenObject(screen, target, 0, visited);
     }
@@ -161,31 +254,21 @@ public final class GuiHelper {
                                                 java.util.IdentityHashMap<Object, Boolean> visited) {
         if (owner == null) return false;
         if (owner == target) return true;
-        if (depth > 5 || visited.size() > 512 || visited.put(owner, Boolean.TRUE) != null) return false;
+        if (depth > 2 || visited.size() > 24 || visited.put(owner, Boolean.TRUE) != null) return false;
 
         Class<?> clz = owner.getClass();
         while (clz != null && clz != Object.class) {
-            for (Field field : clz.getDeclaredFields()) {
+            for (Field field : getCachedFields(clz)) {
                 if (java.lang.reflect.Modifier.isStatic(field.getModifiers())
                         || field.getType().isPrimitive() || field.getType().isEnum()
                         || field.getType() == String.class) continue;
                 try {
-                    field.setAccessible(true);
                     Object value = field.get(owner);
                     if (value == target) return true;
                     if (value == null) continue;
 
                     if (value instanceof Iterable<?> iterable) {
                         for (Object element : iterable) {
-                            if (element == target) return true;
-                            if (isGuiObject(element) && containsScreenObject(element, target, depth + 1, visited)) {
-                                return true;
-                            }
-                        }
-                    } else if (value.getClass().isArray()) {
-                        int length = java.lang.reflect.Array.getLength(value);
-                        for (int i = 0; i < length; i++) {
-                            Object element = java.lang.reflect.Array.get(value, i);
                             if (element == target) return true;
                             if (isGuiObject(element) && containsScreenObject(element, target, depth + 1, visited)) {
                                 return true;
@@ -203,9 +286,6 @@ public final class GuiHelper {
 
     private static boolean isGuiObject(Object value) {
         if (value == null) return false;
-        // A child widget can belong to this screen, but a GuiScreen reference is usually a
-        // parent/previous screen. Following that link would incorrectly validate a stale field
-        // from the screen we just left and could auto-open the VR keyboard in an unrelated GUI.
         if (value instanceof GuiScreen) return false;
 
         String name = value.getClass().getName();
@@ -221,81 +301,81 @@ public final class GuiHelper {
     /** Recognize standard and modded text widgets without accepting arbitrary focused buttons/panels. */
     private static boolean isTextInputCandidate(Object obj) {
         if (obj == null) return false;
-        String simpleName = obj.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
-        boolean textFieldName = simpleName.contains("textfield") || simpleName.contains("textbox")
-                || simpleName.contains("textinput") || simpleName.contains("searchfield")
-                || simpleName.contains("editbox") || simpleName.contains("inputfield")
-                || simpleName.contains("textentry") || simpleName.contains("searchbox");
-        boolean focusedMethod = false;
-        boolean textApi = false;
-        boolean keyTypedMethod = false;
-        try {
-            for (Method method : obj.getClass().getMethods()) {
-                String name = method.getName().toLowerCase(java.util.Locale.ROOT);
-                Class<?>[] params = method.getParameterTypes();
-                if ((name.equals("isfocused") || name.equals("func_146206_l") || name.equals("hasfocus"))
-                        && params.length == 0
-                        && (method.getReturnType() == boolean.class || method.getReturnType() == Boolean.class)) {
-                    focusedMethod = true;
+        return candidateClassCache.computeIfAbsent(obj.getClass(), clz -> {
+            String simpleName = clz.getSimpleName().toLowerCase(java.util.Locale.ROOT);
+            boolean textFieldName = simpleName.contains("textfield") || simpleName.contains("textbox")
+                    || simpleName.contains("textinput") || simpleName.contains("searchfield")
+                    || simpleName.contains("editbox") || simpleName.contains("inputfield")
+                    || simpleName.contains("textentry") || simpleName.contains("searchbox");
+            if (textFieldName) return Boolean.TRUE;
+            boolean focusedMethod = false;
+            boolean textApi = false;
+            boolean keyTypedMethod = false;
+            try {
+                for (Method method : clz.getMethods()) {
+                    String name = method.getName().toLowerCase(java.util.Locale.ROOT);
+                    Class<?>[] params = method.getParameterTypes();
+                    if ((name.equals("isfocused") || name.equals("func_146206_l") || name.equals("hasfocus"))
+                            && params.length == 0
+                            && (method.getReturnType() == boolean.class || method.getReturnType() == Boolean.class)) {
+                        focusedMethod = true;
+                    }
+                    if (name.equals("gettext") || name.equals("getvalue") || name.equals("getstring")
+                            || name.equals("getmessage") || name.equals("writetext") || name.equals("inserttext")
+                            || name.equals("settext") || name.equals("setvalue") || name.equals("setstring")
+                            || name.equals("setmessage") || name.equals("deletefromcursor") || name.equals("func_146177_a")) {
+                        textApi = true;
+                    }
+                    if ((name.contains("keytyped") || name.equals("func_146201_a"))
+                            && params.length == 2 && params[0] == char.class && params[1] == int.class) {
+                        keyTypedMethod = true;
+                    }
                 }
-                if (name.equals("gettext") || name.equals("getvalue") || name.equals("getstring")
-                        || name.equals("getmessage") || name.equals("writetext") || name.equals("inserttext")
-                        || name.equals("settext") || name.equals("setvalue") || name.equals("setstring")
-                        || name.equals("setmessage") || name.equals("deletefromcursor") || name.equals("func_146177_a")) {
-                    textApi = true;
-                }
-                if ((name.contains("keytyped") || name.equals("func_146201_a"))
-                        && params.length == 2 && params[0] == char.class && params[1] == int.class) {
-                    keyTypedMethod = true;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return textFieldName || (focusedMethod && (textApi || keyTypedMethod));
+            } catch (Throwable ignored) {}
+            return Boolean.valueOf(focusedMethod && (textApi || keyTypedMethod));
+        });
     }
 
     private static boolean isObjectFocused(Object obj) {
         if (obj == null) return false;
-        try {
+        Class<?> clz = obj.getClass();
+        Method method = focusMethodCache.computeIfAbsent(clz, c -> {
             for (String name : new String[] {"isFocused", "func_146206_l", "hasFocus"}) {
                 try {
-                    Method method = obj.getClass().getMethod(name);
-                    if (method.getReturnType() == boolean.class || method.getReturnType() == Boolean.class) {
-                        method.setAccessible(true);
-                        return Boolean.TRUE.equals(method.invoke(obj));
+                    Method m = c.getMethod(name);
+                    if (m.getReturnType() == boolean.class || m.getReturnType() == Boolean.class) {
+                        m.setAccessible(true);
+                        return m;
                     }
                 } catch (NoSuchMethodException ignored) {}
             }
-            for (Class<?> clz = obj.getClass(); clz != null && clz != Object.class; clz = clz.getSuperclass()) {
-                for (Field field : clz.getDeclaredFields()) {
-                    if (field.getType() == boolean.class && (field.getName().equalsIgnoreCase("focused")
-                            || field.getName().equalsIgnoreCase("isFocused") || field.getName().equalsIgnoreCase("hasFocus"))) {
-                        field.setAccessible(true);
-                        if (field.getBoolean(obj)) return true;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
+            return NO_METHOD;
+        });
+        if (method != null && method != NO_METHOD) {
+            try {
+                return Boolean.TRUE.equals(method.invoke(obj));
+            } catch (Throwable ignored) {}
+        }
         return false;
     }
 
     public static Object getAnyFocusedTextFieldObject(GuiScreen screen) {
-        if (screen == null) return null;
+        if (screen == null || isKnownContainerWithoutTextField(screen)) return null;
         return findFocusedTextFieldObject(screen, 0, new java.util.IdentityHashMap<>(), true);
     }
 
     private static Object findFocusedTextFieldObject(Object owner, int depth,
             java.util.IdentityHashMap<Object, Boolean> visited, boolean root) {
-        if (owner == null || depth > 5 || visited.size() > 512
+        if (owner == null || depth > 2 || visited.size() > 24
                 || visited.put(owner, Boolean.TRUE) != null) return null;
         if (!root && isTextInputCandidate(owner) && isObjectFocused(owner)) return owner;
 
         for (Class<?> clz = owner.getClass(); clz != null && clz != Object.class; clz = clz.getSuperclass()) {
-            for (Field field : clz.getDeclaredFields()) {
+            for (Field field : getCachedFields(clz)) {
                 if (java.lang.reflect.Modifier.isStatic(field.getModifiers())
                         || field.getType().isPrimitive() || field.getType().isEnum()
                         || field.getType() == String.class) continue;
                 try {
-                    field.setAccessible(true);
                     Object found = findFocusedTextFieldChild(field.get(owner), depth + 1, visited);
                     if (found != null) return found;
                 } catch (Throwable ignored) {}
@@ -306,19 +386,13 @@ public final class GuiHelper {
 
     private static Object findFocusedTextFieldChild(Object value, int depth,
             java.util.IdentityHashMap<Object, Boolean> visited) {
-        if (value == null || depth > 5) return null;
+        if (value == null || depth > 2 || visited.size() > 24) return null;
         if (value instanceof GuiScreen) return null;
         if (isTextInputCandidate(value) && isObjectFocused(value)) return value;
 
         if (value instanceof Iterable<?> iterable) {
             for (Object element : iterable) {
                 Object found = findFocusedTextFieldChild(element, depth + 1, visited);
-                if (found != null) return found;
-            }
-        } else if (value.getClass().isArray()) {
-            int length = java.lang.reflect.Array.getLength(value);
-            for (int i = 0; i < length; i++) {
-                Object found = findFocusedTextFieldChild(java.lang.reflect.Array.get(value, i), depth + 1, visited);
                 if (found != null) return found;
             }
         } else if (isGuiObject(value)) {

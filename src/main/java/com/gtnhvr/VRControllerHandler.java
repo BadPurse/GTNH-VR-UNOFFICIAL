@@ -149,6 +149,8 @@ public final class VRControllerHandler {
     private boolean menuLeftClicked = false;
     private boolean menuRightClicked = false;
     private boolean backClicked = false;
+    private float smoothedPointerX = -1.0F;
+    private float smoothedPointerY = -1.0F;
 
     private boolean inGameAttackHeld = false;
     /** Hysteresis latch for the analog attack trigger (activate at 0.45, release at 0.25). */
@@ -730,6 +732,8 @@ public final class VRControllerHandler {
     }
 
     private void releaseMenuClicks() {
+        smoothedPointerX = -1.0F;
+        smoothedPointerY = -1.0F;
         setMouseButtonState(0, false);
         setMouseButtonState(1, false);
         try {
@@ -1058,25 +1062,54 @@ public final class VRControllerHandler {
             return;
         } else if (scrHandle == VRVirtualScreen.ScreenHandle.SCREEN) {
             screen.setCursorUV(screenUV.x, screenUV.y, true);
-            screen.setLastHitPoint(screenHitPoint);
 
-            // Convert normalized screen UV directly to the window's mouse-event pixel
-            // coordinates. GuiScreen.handleMouseInput then maps those pixels into its own
-            // width/height. Do not apply ScaledResolution here: that would scale the pointer
-            // a second time when the virtual GUI resolution differs from the desktop window.
-            // The queued cursor position is expressed in physical pixels. The mouse-event
-            // mixin converts it to the virtual canvas during capture; using mc.displayWidth
-            // here could feed virtual pixels into that conversion and double-scale clicks.
             int cursorW = com.gtnhvr.gui.VRGuiRenderer.getPhysicalWindowWidth();
             int cursorH = com.gtnhvr.gui.VRGuiRenderer.getPhysicalWindowHeight();
             float curU = Math.max(0.0F, Math.min(1.0F, screenUV.x));
             float curV = Math.max(0.0F, Math.min(1.0F, screenUV.y));
-            int screenX = Math.round(curU * cursorW);
-            int glY = Math.round(curV * cursorH);
+            float rawX = curU * (cursorW - 1.0F);
+            float rawY = curV * (cursorH - 1.0F);
+
+            if (smoothedPointerX < 0.0F || smoothedPointerY < 0.0F) {
+                smoothedPointerX = rawX;
+                smoothedPointerY = rawY;
+            } else {
+                float dx = rawX - smoothedPointerX;
+                float dy = rawY - smoothedPointerY;
+                float distSq = dx * dx + dy * dy;
+                // Deadzone threshold: 1.8 pixels squared = 3.24
+                // Hand micro-tremor is typically 0.5 - 1.5 pixels.
+                // Holding still suppresses spurious move events that starve ChromaticTooltips.
+                if (distSq > 3.24F) {
+                    smoothedPointerX = rawX;
+                    smoothedPointerY = rawY;
+                }
+            }
+
+            int screenX = Math.round(smoothedPointerX);
+            int glY = Math.round(smoothedPointerY);
+
+            // Reconstruct exact 3D hit point on virtual screen from the smoothed pointer coordinates
+            // so the visual laser beam and reticle match the 2D mouse cursor 1:1 with zero offset!
+            float normU = (float) screenX / (cursorW - 1.0F);
+            float normV = (float) glY / (cursorH - 1.0F);
+            float halfW = screen.getScreenWidth() * 0.5F;
+            float aspect = screen.getScreenAspect();
+            Vector3f localAlignedHit = new Vector3f(
+                    (normU - 0.5F) * screen.getScreenWidth(),
+                    (normV - 0.5F) * (screen.getScreenWidth() * aspect),
+                    0.0F
+            );
+            Vector3f worldAlignedHit = new Vector3f(screen.getScreenPos())
+                    .add(new Quaternionf(screen.getScreenRot()).transform(localAlignedHit));
+            screen.setLastHitPoint(worldAlignedHit);
+
+            int prevX = org.lwjglx.input.Mouse.getX();
+            int prevY = org.lwjglx.input.Mouse.getY();
             updateLwjglMousePosition(screenX, glY);
 
-            // Left Click from active hand: TRIGGER ONLY (hysteresis: squeeze > 0.45F, release < 0.25F)
-            boolean isLeftClicking = (activeTrigger > 0.45F);
+            // Left Click from active hand: TRIGGER ONLY (hysteresis: squeeze > 0.38F, release < 0.28F)
+            boolean isLeftClicking = (activeTrigger > 0.38F);
             if (isLeftClicking) {
                 setMouseButtonState(0, true);
                 if (!menuLeftClicked) {
@@ -1086,7 +1119,7 @@ public final class VRControllerHandler {
                     } catch (Throwable ignored) {}
                     triggerHaptic(isLeftCursorHand, 8_000_000L, 0.60F, 0);
                 }
-            } else if (activeTrigger < 0.25F) {
+            } else if (activeTrigger < 0.28F) {
                 setMouseButtonState(0, false);
                 if (menuLeftClicked) {
                     menuLeftClicked = false;
@@ -1096,8 +1129,8 @@ public final class VRControllerHandler {
                 }
             }
 
-            // Right Click from active hand: Button A (activePrimary) OR Side Grip (squeeze > 0.45F, release < 0.25F)
-            boolean isRightClicking = activePrimary || (activeGrip > 0.45F);
+            // Right Click from active hand: Button A (activePrimary) OR Side Grip (squeeze > 0.40F, release < 0.28F)
+            boolean isRightClicking = activePrimary || (activeGrip > 0.40F);
             if (isRightClicking) {
                 setMouseButtonState(1, true);
                 if (!menuRightClicked) {
@@ -1107,7 +1140,7 @@ public final class VRControllerHandler {
                     } catch (Throwable ignored) {}
                     triggerHaptic(isLeftCursorHand, 8_000_000L, 0.50F, 0);
                 }
-            } else if (!activePrimary && activeGrip < 0.25F) {
+            } else if (!activePrimary && activeGrip < 0.28F) {
                 setMouseButtonState(1, false);
                 if (menuRightClicked) {
                     menuRightClicked = false;
@@ -1116,8 +1149,16 @@ public final class VRControllerHandler {
                     } catch (Throwable ignored) {}
                 }
             }
+
+            // Do NOT emit synthetic mouse motion events (addButtonEvent(-1, false)) in VR.
+            // updateLwjglMousePosition(screenX, glY) already keeps Mouse.getX() and Mouse.getY()
+            // synchronized for hover rendering, slot highlighting, and cursors.
+            // Emitting addButtonEvent(-1, false) while a button is down causes GuiScreen to repeatedly
+            // fire mouseClickMove() on every micro-tremor, engaging drag-splitting and flooding NEI.
         } else {
-            if (activeTrigger < 0.25F && activeGrip < 0.25F && !activePrimary) {
+            smoothedPointerX = -1.0F;
+            smoothedPointerY = -1.0F;
+            if (activeTrigger < 0.28F && activeGrip < 0.28F && !activePrimary) {
                 releaseMenuClicks();
             }
         }
@@ -1679,6 +1720,20 @@ public final class VRControllerHandler {
         return rightHandRot;
     }
 
+    public boolean isPointerActive() {
+        return com.gtnhvr.gui.VRVirtualScreen.getInstance().isCursorActive();
+    }
+
+    public int getPointerScreenX() {
+        if (!isPointerActive()) return -100;
+        return Math.max(0, Math.min(com.gtnhvr.gui.VRGuiRenderer.VR_GUI_WIDTH - 1, Math.round(smoothedPointerX)));
+    }
+
+    public int getPointerGlY() {
+        if (!isPointerActive()) return -100;
+        return Math.max(0, Math.min(com.gtnhvr.gui.VRGuiRenderer.VR_GUI_HEIGHT - 1, Math.round(smoothedPointerY)));
+    }
+
     /**
      * Visor Essentials' bow pose extracts the controller's gun angle from the relative
      * orientation of aim and grip poses. Use its 60-degree fallback when a runtime does not
@@ -1827,6 +1882,12 @@ public final class VRControllerHandler {
                     mouseLastEventXField.setAccessible(true);
                     mouseLastEventYField = clazz.getDeclaredField("lastEventY");
                     mouseLastEventYField.setAccessible(true);
+                } catch (Throwable ignored) {}
+                try {
+                    // Permanently disable desktop window coordinate clipping in VR!
+                    java.lang.reflect.Field clipField = clazz.getDeclaredField("clipPostionToDisplay");
+                    clipField.setAccessible(true);
+                    clipField.setBoolean(null, false);
                 } catch (Throwable ignored) {}
                 java.lang.reflect.Field btnField = clazz.getDeclaredField("buttons");
                 btnField.setAccessible(true);

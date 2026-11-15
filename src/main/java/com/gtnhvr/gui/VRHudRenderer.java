@@ -95,9 +95,8 @@ public final class VRHudRenderer {
         checkSize(w, h);
 
         Minecraft mc = Minecraft.getMinecraft();
-        previousFbo = GLStateManager.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
-        previousMatrixMode = GLStateManager.glGetInteger(GL11.GL_MATRIX_MODE);
-        GLStateManager.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        // Avoid driver-stalling GL_ALL_ATTRIB_BITS snapshot and glGetInteger queries
+        GLStateManager.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_SCISSOR_BIT);
         glStatePushed = true;
 
         GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
@@ -107,6 +106,7 @@ public final class VRHudRenderer {
 
         if (mc != null) {
             savedMinecraftFramebuffer = OpenXRRuntime.getMinecraftFramebuffer(mc);
+            previousFbo = (savedMinecraftFramebuffer != null) ? savedMinecraftFramebuffer.framebufferObject : 0;
             if (hudFramebuffer != null) {
                 OpenXRRuntime.setMinecraftFramebuffer(mc, hudFramebuffer);
             }
@@ -128,6 +128,8 @@ public final class VRHudRenderer {
             GLStateManager.glMatrixMode(GL11.GL_MODELVIEW);
             GLStateManager.glLoadIdentity();
             GLStateManager.glTranslatef(0.0F, 0.0F, -2000.0F);
+        } else {
+            previousFbo = 0;
         }
 
         capturing = true;
@@ -146,7 +148,6 @@ public final class VRHudRenderer {
     public static void end() {
         if (!capturing) return;
         capturing = false;
-        GLStateManager.glFlush();
 
         Minecraft mc = Minecraft.getMinecraft();
         if (mc != null && savedMinecraftFramebuffer != null) {
@@ -167,7 +168,7 @@ public final class VRHudRenderer {
             GLStateManager.glPopMatrix();
             GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
             GLStateManager.glPopMatrix();
-            GLStateManager.glMatrixMode(previousMatrixMode);
+            GLStateManager.glMatrixMode(GL11.GL_MODELVIEW);
             GLStateManager.glPopAttrib();
             glStatePushed = false;
         }

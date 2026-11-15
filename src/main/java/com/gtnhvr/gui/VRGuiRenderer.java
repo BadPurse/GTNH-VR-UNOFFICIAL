@@ -37,10 +37,6 @@ public final class VRGuiRenderer {
 
     private static VRGuiFramebuffer guiFramebuffer = null;
     private static Framebuffer savedMinecraftFramebuffer = null;
-    private static int savedDisplayWidth = -1;
-    private static int savedDisplayHeight = -1;
-    private static int savedScaledGuiWidth = -1;
-    private static int savedScaledGuiHeight = -1;
 
     // Remember the last screen initialized for the logical canvas. Some third-party screens
     // mutate their width/height during draw; re-running initGui every capture frame causes
@@ -49,23 +45,10 @@ public final class VRGuiRenderer {
     private static int lastLogicalGuiWidth = -1;
     private static int lastLogicalGuiHeight = -1;
 
-    // Some modded tooltip renderers read raw Mouse coordinates rather than drawScreen arguments.
-    // Keep those pixels in the same virtual coordinate space as the active GUI canvas.
-    private static java.lang.reflect.Field[] mouseCoordinateFields;
-    private static int[] savedMouseCoordinates;
-    private static boolean mouseCoordinatesAdjusted = false;
-
-    // Some mod GUIs (notably scrollable option screens) consume Mouse.next() from inside
-    // drawScreen(). Their event coordinates are window pixels, so input handling must see
-    // the original window dimensions even while the surrounding GUI is rendered to 1920x1080.
-    private static int mouseInputScopeDepth = 0;
-    private static int mouseInputSavedDisplayWidth = -1;
-    private static int mouseInputSavedDisplayHeight = -1;
-
     // Same fixed GUI target as Visor's VRGuiManagerImpl. The screen canvas must not
     // inherit the desktop aspect ratio or the custom 2388x1668 default, which is not 16:9.
-    private static final int VR_GUI_WIDTH = 1920;
-    private static final int VR_GUI_HEIGHT = 1080;
+    public static final int VR_GUI_WIDTH = 1920;
+    public static final int VR_GUI_HEIGHT = 1080;
 
     public static int getCaptureWidth() {
         Minecraft mc = Minecraft.getMinecraft();
@@ -80,47 +63,41 @@ public final class VRGuiRenderer {
     }
 
     /**
-     * Physical window dimensions for synthesizing controller mouse events. During GUI capture,
-     * Minecraft.displayWidth/Height temporarily contain the virtual canvas size; using those
-     * values here and then mapping the queued Mouse event would scale the pointer twice.
+     * Notify the renderer that displayGuiScreen already laid out the given screen for the virtual canvas,
+     * preventing useLogicalGuiResolution from triggering an expensive second initGui() pass during rendering.
+     */
+    public static void markScreenInitialized(net.minecraft.client.gui.GuiScreen screen, int logicalW, int logicalH) {
+        lastLogicalGuiScreen = screen;
+        lastLogicalGuiWidth = logicalW;
+        lastLogicalGuiHeight = logicalH;
+    }
+
+    /**
+     * Physical window dimensions for synthesizing controller mouse events. In VR mode,
+     * mouse events and screen layout stay permanently locked at 1920x1080.
      */
     public static int getPhysicalWindowWidth() {
-        if (savedDisplayWidth > 0) return savedDisplayWidth;
-        Minecraft mc = Minecraft.getMinecraft();
-        return mc != null && mc.displayWidth > 0 ? mc.displayWidth : VR_GUI_WIDTH;
+        return VR_GUI_WIDTH;
     }
 
     public static int getPhysicalWindowHeight() {
-        if (savedDisplayHeight > 0) return savedDisplayHeight;
-        Minecraft mc = Minecraft.getMinecraft();
-        return mc != null && mc.displayHeight > 0 ? mc.displayHeight : VR_GUI_HEIGHT;
+        return VR_GUI_HEIGHT;
     }
 
     private static void useLogicalGuiResolution(Minecraft mc) {
         if (mc == null) return;
-        // This flag is true only while a GUI/HUD render target is active, not during the 3D world pass.
         logicalGuiResolutionActive = true;
-        if (savedDisplayWidth < 0 || savedDisplayHeight < 0) {
-            savedDisplayWidth = mc.displayWidth;
-            savedDisplayHeight = mc.displayHeight;
-            net.minecraft.client.gui.ScaledResolution sourceScaled =
-                    new net.minecraft.client.gui.ScaledResolution(mc, savedDisplayWidth, savedDisplayHeight);
-            savedScaledGuiWidth = sourceScaled.getScaledWidth();
-            savedScaledGuiHeight = sourceScaled.getScaledHeight();
-        }
-        mc.displayWidth = width;
-        mc.displayHeight = height;
+        mc.displayWidth = VR_GUI_WIDTH;
+        mc.displayHeight = VR_GUI_HEIGHT;
         if (mc.currentScreen != null) {
             net.minecraft.client.gui.ScaledResolution scaled =
-                    new net.minecraft.client.gui.ScaledResolution(mc, width, height);
+                    new net.minecraft.client.gui.ScaledResolution(mc, VR_GUI_WIDTH, VR_GUI_HEIGHT);
             int logicalWidth = scaled.getScaledWidth();
             int logicalHeight = scaled.getScaledHeight();
             boolean newScreen = mc.currentScreen != lastLogicalGuiScreen;
             boolean targetSizeChanged = logicalWidth != lastLogicalGuiWidth
                     || logicalHeight != lastLogicalGuiHeight;
 
-            // Reinitialize only on screen/target changes, never repeatedly just because a modded
-            // screen writes different dimensions while rendering its own content.
             if ((newScreen || targetSizeChanged)
                     && (mc.currentScreen.width != logicalWidth || mc.currentScreen.height != logicalHeight)) {
                 mc.currentScreen.setWorldAndResolution(mc, logicalWidth, logicalHeight);
@@ -138,7 +115,7 @@ public final class VRGuiRenderer {
     private static void setupLogicalGuiProjection(Minecraft mc) {
         if (mc == null) return;
         net.minecraft.client.gui.ScaledResolution scaled =
-                new net.minecraft.client.gui.ScaledResolution(mc, width, height);
+                new net.minecraft.client.gui.ScaledResolution(mc, VR_GUI_WIDTH, VR_GUI_HEIGHT);
         GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
         GLStateManager.glLoadIdentity();
         GLStateManager.glOrtho(
@@ -151,14 +128,7 @@ public final class VRGuiRenderer {
     }
 
     private static void restoreWindowResolution(Minecraft mc) {
-        if (mc != null && savedDisplayWidth >= 0 && savedDisplayHeight >= 0) {
-            mc.displayWidth = savedDisplayWidth;
-            mc.displayHeight = savedDisplayHeight;
-        }
-        savedDisplayWidth = -1;
-        savedDisplayHeight = -1;
-        savedScaledGuiWidth = -1;
-        savedScaledGuiHeight = -1;
+        // Keep displayWidth and displayHeight locked at VR_GUI_WIDTH/HEIGHT to avoid resolution thrashing.
         logicalGuiResolutionActive = false;
     }
 
@@ -167,145 +137,36 @@ public final class VRGuiRenderer {
         logicalGuiResolutionActive = active;
     }
 
-    /**
-     * Minecraft computes drawScreen's hover coordinates before our FBO capture starts.
-     * Scale those already-GUI-space coordinates from the desktop's old ScaledResolution
-     * to the logical VR screen dimensions, without touching the input event queue.
-     */
     public static int mapMouseXToLogicalScreen(int mouseX, int logicalWidth) {
-        if (!capturing || savedScaledGuiWidth <= 0 || logicalWidth <= 0) return mouseX;
-        return Math.round(mouseX * (logicalWidth / (float) savedScaledGuiWidth));
+        return mouseX;
     }
 
     public static int mapMouseYToLogicalScreen(int mouseY, int logicalHeight) {
-        if (!capturing || savedScaledGuiHeight <= 0 || logicalHeight <= 0) return mouseY;
-        return Math.round(mouseY * (logicalHeight / (float) savedScaledGuiHeight));
+        return mouseY;
     }
 
-    /**
-     * Convert raw LWJGL event pixels to the virtual GUI pixel canvas. Some third-party
-     * containers/options screens poll Mouse.next() directly and bypass our scoped
-     * GuiScreen.handleMouseInput wrapper, so their getEventX/getEventY values must be
-     * expressed in the same pixel space as Minecraft.displayWidth/displayHeight.
-     */
     public static int mapPhysicalMouseEventXToLogicalCanvas(int eventX) {
-        if (!capturing || !logicalGuiResolutionActive || mouseInputScopeDepth > 0
-                || savedDisplayWidth <= 0 || width <= 0) return eventX;
-        return Math.round(eventX * (width / (float) savedDisplayWidth));
+        return eventX;
     }
 
     public static int mapPhysicalMouseEventYToLogicalCanvas(int eventY) {
-        if (!capturing || !logicalGuiResolutionActive || mouseInputScopeDepth > 0
-                || savedDisplayHeight <= 0 || height <= 0) return eventY;
-        return Math.round(eventY * (height / (float) savedDisplayHeight));
+        return eventY;
     }
 
     private static void adjustMouseCoordinatesForVirtualCanvas() {
-        if (mouseCoordinatesAdjusted || savedDisplayWidth <= 0 || savedDisplayHeight <= 0
-                || width <= 0 || height <= 0) {
-            return;
-        }
-
-        try {
-            if (mouseCoordinateFields == null) {
-                Class<?> mouseClass = Class.forName("org.lwjglx.input.Mouse");
-                String[] names = {"x", "y", "latestX", "latestY", "lastEventX", "lastEventY"};
-                java.lang.reflect.Field[] fields = new java.lang.reflect.Field[names.length];
-                for (int i = 0; i < names.length; i++) {
-                    try {
-                        fields[i] = mouseClass.getDeclaredField(names[i]);
-                        fields[i].setAccessible(true);
-                    } catch (NoSuchFieldException ignored) {
-                        // lastEventX/Y are optional in some lwjgl3ify versions.
-                    }
-                }
-                if (fields[0] == null || fields[1] == null) return;
-                mouseCoordinateFields = fields;
-            }
-
-            int[] saved = new int[mouseCoordinateFields.length];
-            for (int i = 0; i < mouseCoordinateFields.length; i++) {
-                java.lang.reflect.Field field = mouseCoordinateFields[i];
-                if (field != null) saved[i] = field.getInt(null);
-            }
-
-            // Mark the snapshot before mutating fields so a partial reflection failure can roll back.
-            savedMouseCoordinates = saved;
-            mouseCoordinatesAdjusted = true;
-
-            float scaleX = width / (float) savedDisplayWidth;
-            float scaleY = height / (float) savedDisplayHeight;
-            for (int i = 0; i < mouseCoordinateFields.length; i++) {
-                java.lang.reflect.Field field = mouseCoordinateFields[i];
-                if (field != null) {
-                    field.setInt(null, Math.round(saved[i] * ((i % 2 == 0) ? scaleX : scaleY)));
-                }
-            }
-        } catch (Throwable ignored) {
-            restoreMouseCoordinates();
-        }
+        // No-op: Mouse coordinates are already in 1920x1080 canvas pixel space.
     }
 
     private static void restoreMouseCoordinates() {
-        if (!mouseCoordinatesAdjusted || mouseCoordinateFields == null || savedMouseCoordinates == null) {
-            return;
-        }
-        try {
-            for (int i = 0; i < mouseCoordinateFields.length; i++) {
-                java.lang.reflect.Field field = mouseCoordinateFields[i];
-                if (field != null) field.setInt(null, savedMouseCoordinates[i]);
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            mouseCoordinatesAdjusted = false;
-            savedMouseCoordinates = null;
-        }
+        // No-op: Mouse coordinates remain in 1920x1080 canvas pixel space.
     }
 
-    /**
-     * Temporarily restore the physical window coordinate space while a screen consumes
-     * queued mouse events from inside rendering. This is needed by custom GUIs that call
-     * handleMouseInput() during drawScreen(), rather than during Minecraft's normal tick.
-     */
     public static void beginMouseInputScope() {
-        if (!capturing || savedDisplayWidth <= 0 || savedDisplayHeight <= 0) return;
-        if (mouseInputScopeDepth++ > 0) return;
-
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc == null) {
-            mouseInputScopeDepth = 0;
-            return;
-        }
-
-        mouseInputSavedDisplayWidth = mc.displayWidth;
-        mouseInputSavedDisplayHeight = mc.displayHeight;
-
-        // Restore the raw cursor fields too. Queued Mouse events are still stored in physical
-        // window pixels; leaving only the current x/y fields scaled would mix coordinate spaces.
-        restoreMouseCoordinates();
-        mc.displayWidth = savedDisplayWidth;
-        mc.displayHeight = savedDisplayHeight;
-        logicalGuiResolutionActive = false;
+        // No-op: Input and rendering share identical 1920x1080 coordinate space.
     }
 
     public static void endMouseInputScope() {
-        if (mouseInputScopeDepth <= 0) return;
-        if (--mouseInputScopeDepth > 0) return;
-
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc != null && mouseInputSavedDisplayWidth > 0 && mouseInputSavedDisplayHeight > 0) {
-            mc.displayWidth = mouseInputSavedDisplayWidth;
-            mc.displayHeight = mouseInputSavedDisplayHeight;
-        }
-        mouseInputSavedDisplayWidth = -1;
-        mouseInputSavedDisplayHeight = -1;
-
-        if (capturing) {
-            logicalGuiResolutionActive = true;
-            // Re-enter the logical render coordinate space and preserve the physical values
-            // for VRGuiRenderer.end(), which restores them after this screen is drawn.
-            adjustMouseCoordinatesForVirtualCanvas();
-        }
+        // No-op: Input and rendering share identical 1920x1080 coordinate space.
     }
 
     /** Called once at the start of every render tick; allows exactly one clear per frame. */
@@ -368,9 +229,8 @@ public final class VRGuiRenderer {
         Minecraft mc = Minecraft.getMinecraft();
         boolean startingCapture = !capturing;
         if (startingCapture) {
-            previousFbo = GLStateManager.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
-            previousMatrixMode = GLStateManager.glGetInteger(GL11.GL_MATRIX_MODE);
-            GLStateManager.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+            // Narrow attribute mask avoids expensive full-driver state snapshots (GL_ALL_ATTRIB_BITS) and Angelica pipeline desync
+            GLStateManager.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_SCISSOR_BIT);
             captureGlStatePushed = true;
 
             GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
@@ -380,10 +240,13 @@ public final class VRGuiRenderer {
 
             if (mc != null) {
                 savedMinecraftFramebuffer = OpenXRRuntime.getMinecraftFramebuffer(mc);
+                previousFbo = (savedMinecraftFramebuffer != null) ? savedMinecraftFramebuffer.framebufferObject : 0;
                 OpenXRRuntime.setMinecraftFramebuffer(mc, guiFramebuffer);
                 useLogicalGuiResolution(mc);
                 adjustMouseCoordinatesForVirtualCanvas();
                 setupLogicalGuiProjection(mc);
+            } else {
+                previousFbo = 0;
             }
         }
 
@@ -417,21 +280,8 @@ public final class VRGuiRenderer {
     public static void end() {
         if (!capturing) return;
 
-        // Defensive recovery if a third-party screen threw while processing a nested input loop.
-        if (mouseInputScopeDepth > 0) {
-            mouseInputScopeDepth = 0;
-            Minecraft scopeMc = Minecraft.getMinecraft();
-            if (scopeMc != null && mouseInputSavedDisplayWidth > 0 && mouseInputSavedDisplayHeight > 0) {
-                scopeMc.displayWidth = mouseInputSavedDisplayWidth;
-                scopeMc.displayHeight = mouseInputSavedDisplayHeight;
-            }
-            mouseInputSavedDisplayWidth = -1;
-            mouseInputSavedDisplayHeight = -1;
-        }
-
         capturing = false;
         GLStateManager.glColorMask(true, true, true, true);
-        GLStateManager.glFlush();
 
         Minecraft mc = Minecraft.getMinecraft();
         if (mc != null && savedMinecraftFramebuffer != null) {
@@ -446,7 +296,7 @@ public final class VRGuiRenderer {
             GLStateManager.glPopMatrix();
             GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
             GLStateManager.glPopMatrix();
-            GLStateManager.glMatrixMode(previousMatrixMode);
+            GLStateManager.glMatrixMode(GL11.GL_MODELVIEW);
             GLStateManager.glPopAttrib();
             captureGlStatePushed = false;
         }

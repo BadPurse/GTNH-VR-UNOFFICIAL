@@ -12,6 +12,7 @@
     "MixinEntityRenderer",
     "MixinItemBowAim",
     "MixinGui",
+    "MixinGuiContainer",
     "MixinGuiContainerCreative",
     "MixinGuiIngame",
     "MixinGuiIngameForge",

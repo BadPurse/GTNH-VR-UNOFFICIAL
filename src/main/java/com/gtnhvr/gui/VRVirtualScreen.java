@@ -380,7 +380,8 @@ public final class VRVirtualScreen {
         float resizeBottom = barCenterY - handleSide;
         float resizeTop = barCenterY + handleSide;
 
-        GLStateManager.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        // Narrow state mask avoids expensive driver-side state serialization on every eye pass
+        GLStateManager.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         GLStateManager.glPushMatrix();
 
         try {
@@ -550,8 +551,8 @@ public final class VRVirtualScreen {
         if (localHit.x >= -halfW && localHit.x <= halfW && localHit.y >= -halfH && localHit.y <= halfH) {
             hoveredHandle = ScreenHandle.SCREEN;
             if (outUV != null) {
-                outUV.x = (localHit.x + halfW) / screenWidth;
-                outUV.y = (localHit.y + halfH) / (screenWidth * aspect);
+                outUV.x = Math.max(0.0F, Math.min(1.0F, (localHit.x + halfW) / screenWidth));
+                outUV.y = Math.max(0.0F, Math.min(1.0F, (localHit.y + halfH) / (screenWidth * aspect)));
             }
             return true;
         }

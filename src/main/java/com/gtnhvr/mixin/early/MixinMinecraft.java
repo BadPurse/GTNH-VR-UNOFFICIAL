@@ -13,23 +13,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class MixinMinecraft {
 
     // Keep GUI initialization on the same logical 1920x1080 canvas used for VR capture.
-    // Without this scope, the first captured frame calls setWorldAndResolution() from inside
-    // drawScreen(), re-running complex AE2/NEI init code during rendering.
-    private static int gtnhvr$screenResolutionScopeDepth = 0;
-    private static int gtnhvr$savedScreenDisplayWidth = -1;
-    private static int gtnhvr$savedScreenDisplayHeight = -1;
+    @Inject(method = {"resize", "func_71370_a"}, at = @At("HEAD"), cancellable = true, require = 0)
+    private void gtnhvr$onResize(int width, int height, CallbackInfo ci) {
+        if (OpenXRRuntime.isSessionRunning()) {
+            Minecraft mc = (Minecraft) (Object) this;
+            mc.displayWidth = com.gtnhvr.gui.VRGuiRenderer.getCaptureWidth();
+            mc.displayHeight = com.gtnhvr.gui.VRGuiRenderer.getCaptureHeight();
+            ci.cancel();
+        }
+    }
 
     @Inject(method = {"displayGuiScreen", "func_147108_a"}, at = @At("HEAD"), require = 0)
     private void gtnhvr$beginVirtualGuiScreenInit(net.minecraft.client.gui.GuiScreen newScreen, CallbackInfo ci) {
         if (!OpenXRRuntime.isSessionRunning()) return;
 
         Minecraft mc = (Minecraft) (Object) this;
-        if (gtnhvr$screenResolutionScopeDepth++ == 0) {
-            gtnhvr$savedScreenDisplayWidth = mc.displayWidth;
-            gtnhvr$savedScreenDisplayHeight = mc.displayHeight;
-        }
-
-        // Nested screen changes also need the virtual dimensions while the new screen initializes.
+        // Keep the logical 1920x1080 canvas while the new screen initializes.
         if (newScreen != null) {
             mc.displayWidth = com.gtnhvr.gui.VRGuiRenderer.getCaptureWidth();
             mc.displayHeight = com.gtnhvr.gui.VRGuiRenderer.getCaptureHeight();
@@ -38,16 +37,18 @@ public abstract class MixinMinecraft {
 
     @Inject(method = {"displayGuiScreen", "func_147108_a"}, at = @At("RETURN"), require = 0)
     private void gtnhvr$endVirtualGuiScreenInit(net.minecraft.client.gui.GuiScreen newScreen, CallbackInfo ci) {
-        if (gtnhvr$screenResolutionScopeDepth <= 0) return;
-        if (--gtnhvr$screenResolutionScopeDepth != 0) return;
+        if (!OpenXRRuntime.isSessionRunning()) return;
 
         Minecraft mc = (Minecraft) (Object) this;
-        if (gtnhvr$savedScreenDisplayWidth > 0 && gtnhvr$savedScreenDisplayHeight > 0) {
-            mc.displayWidth = gtnhvr$savedScreenDisplayWidth;
-            mc.displayHeight = gtnhvr$savedScreenDisplayHeight;
+        if (newScreen != null) {
+            net.minecraft.client.gui.ScaledResolution scaled =
+                    new net.minecraft.client.gui.ScaledResolution(mc, com.gtnhvr.gui.VRGuiRenderer.getCaptureWidth(), com.gtnhvr.gui.VRGuiRenderer.getCaptureHeight());
+            com.gtnhvr.gui.VRGuiRenderer.markScreenInitialized(newScreen, scaled.getScaledWidth(), scaled.getScaledHeight());
         }
-        gtnhvr$savedScreenDisplayWidth = -1;
-        gtnhvr$savedScreenDisplayHeight = -1;
+
+        // Lock displayWidth and displayHeight at the 1920x1080 virtual canvas resolution in VR
+        mc.displayWidth = com.gtnhvr.gui.VRGuiRenderer.getCaptureWidth();
+        mc.displayHeight = com.gtnhvr.gui.VRGuiRenderer.getCaptureHeight();
     }
 
     @Inject(method = {"setIngameFocus", "func_71381_h"}, at = @At("HEAD"), require = 0)
