@@ -48,6 +48,8 @@ public final class VRAE2NetworkRenderer {
     private static Class<?> clsIGridHost;
     private static Class<?> clsTileCableBus;
     private static Method mGetCableBus;
+    private static Class<?> clsForgeDir;
+    private static Object unknownDir;
 
     private VRAE2NetworkRenderer() {}
 
@@ -64,6 +66,10 @@ public final class VRAE2NetworkRenderer {
         try {
             clsTileCableBus = Class.forName("appeng.tile.networking.TileCableBus");
             mGetCableBus = clsTileCableBus.getMethod("getCableBus");
+        } catch (Throwable ignored) {}
+        try {
+            clsForgeDir = Class.forName("net.minecraftforge.common.util.ForgeDirection");
+            unknownDir = clsForgeDir.getField("UNKNOWN").get(null);
         } catch (Throwable ignored) {}
     }
 
@@ -90,10 +96,10 @@ public final class VRAE2NetworkRenderer {
             currentAlpha = 1.0F;
         } else if (hasActiveData && lastSeenTick >= 0L) {
             long lostTicks = Math.max(0L, nowTick - lastSeenTick);
-            if (lostTicks <= 10L) {
+            if (lostTicks <= 2L) {
                 currentAlpha = 1.0F;
-            } else if (lostTicks < 20L) {
-                currentAlpha = Math.max(0.0F, 1.0F - (float) (lostTicks - 10L) / 10.0F);
+            } else if (lostTicks < 5L) {
+                currentAlpha = Math.max(0.0F, 1.0F - (float) (lostTicks - 2L) / 3.0F);
             } else {
                 currentAlpha = 0.0F;
                 hasActiveData = false;
@@ -135,13 +141,10 @@ public final class VRAE2NetworkRenderer {
         maxChannels = 8;
         connectedDevices = 0;
 
-        if (isCableBus && mGetCableBus != null) {
+        if (isCableBus && mGetCableBus != null && clsForgeDir != null && unknownDir != null) {
             try {
                 Object cb = mGetCableBus.invoke(te);
                 if (cb != null) {
-                    // Best-effort inspection of cable part on center side (ForgeDirection.UNKNOWN)
-                    Class<?> clsForgeDir = Class.forName("net.minecraftforge.common.util.ForgeDirection");
-                    Object unknownDir = clsForgeDir.getField("UNKNOWN").get(null);
                     Method mGetPart = cb.getClass().getMethod("getPart", clsForgeDir);
                     Object centerPart = mGetPart.invoke(cb, unknownDir);
                     if (centerPart != null) {

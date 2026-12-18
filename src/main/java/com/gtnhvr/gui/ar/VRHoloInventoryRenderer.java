@@ -44,16 +44,14 @@ public final class VRHoloInventoryRenderer {
     private static final VRHoloInventoryRenderer INSTANCE = new VRHoloInventoryRenderer();
     private static final RenderItem ITEM_RENDER = new RenderItem();
 
-    private static final int GUI_W = 196;
-    private static final int GUI_H = 148;
-    private static final int FBO_W = GUI_W * 3;
-    private static final int FBO_H = GUI_H * 3;
-
     private static final int MAX_COLS = 9;
     private static final int MAX_ITEMS = 54;
 
     private final VRArPanelRenderer panel = new VRArPanelRenderer();
     private final VRArPanelRenderer.SmoothFollowState followState = new VRArPanelRenderer.SmoothFollowState();
+
+    private int activeGuiW = 196;
+    private int activeGuiH = 80;
 
     private static boolean holoReflectionInit = false;
     private static Object holoRendererInstance = null;
@@ -62,6 +60,7 @@ public final class VRHoloInventoryRenderer {
     private static Map<Integer, ?> entityMap = null;
     private static Constructor<?> coordCtor = null;
     private static Method shouldRenderForMethod = null;
+    private static Method doEventMethod = null;
     private static Field configRequireGlassesField = null;
     private static Field namedDataField = null;
     private static Field namedNameField = null;
@@ -111,6 +110,9 @@ public final class VRHoloInventoryRenderer {
             shouldRenderForMethod = rendererCls.getDeclaredMethod("shouldRenderFor", EntityPlayer.class);
             shouldRenderForMethod.setAccessible(true);
 
+            doEventMethod = rendererCls.getDeclaredMethod("doEvent", float.class);
+            doEventMethod.setAccessible(true);
+
             Class<?> coordCls = Class.forName("net.dries007.holoInventory.util.Coord");
             coordCtor = coordCls.getConstructor(int.class, MovingObjectPosition.class);
 
@@ -152,6 +154,17 @@ public final class VRHoloInventoryRenderer {
         if (canRenderHoloForPlayer(mc)) {
             VRTargetInspector.TargetHit hit = VRTargetInspector.inspect(mc, partialTicks);
             if (hit != null && hit.hasTarget()) {
+                // Trigger HoloInventory's own server-sync packet even if angelicaOverride is true
+                if (holoRendererInstance != null && doEventMethod != null && hit.mop != null) {
+                    MovingObjectPosition savedMop = mc.objectMouseOver;
+                    try {
+                        mc.objectMouseOver = hit.mop;
+                        doEventMethod.invoke(holoRendererInstance, partialTicks);
+                    } catch (Throwable ignored) {
+                    } finally {
+                        mc.objectMouseOver = savedMop;
+                    }
+                }
                 found = extractTargetData(mc, hit);
             }
         }
@@ -161,10 +174,10 @@ public final class VRHoloInventoryRenderer {
             currentAlpha = 1.0F;
         } else if (hasActiveData && lastSeenTick >= 0L) {
             long lostTicks = Math.max(0L, nowTick - lastSeenTick);
-            if (lostTicks <= 10L) {
+            if (lostTicks <= 2L) {
                 currentAlpha = 1.0F;
-            } else if (lostTicks < 20L) {
-                currentAlpha = Math.max(0.0F, 1.0F - (float) (lostTicks - 10L) / 10.0F);
+            } else if (lostTicks < 5L) {
+                currentAlpha = Math.max(0.0F, 1.0F - (float) (lostTicks - 2L) / 3.0F);
             } else {
                 currentAlpha = 0.0F;
                 hasActiveData = false;
@@ -342,23 +355,31 @@ public final class VRHoloInventoryRenderer {
     }
 
     private void renderToFbo(Minecraft mc) {
-        if (!panel.beginCapture(mc, FBO_W, FBO_H, GUI_W, GUI_H)) {
+        FontRenderer fr = mc.fontRenderer;
+        String header = (title != null) ? title : "Container";
+        if (header.length() > 28) {
+            header = header.substring(0, 27) + "...";
+        }
+
+        int cols = items.isEmpty() ? 1 : Math.min(MAX_COLS, Math.max(1, items.size()));
+        int rows = items.isEmpty() ? 0 : Math.min(6, (items.size() + cols - 1) / cols);
+        int titleW = fr.getStringWidth(header) + 16;
+        int gridW = items.isEmpty() ? 0 : (cols * 19 + 18);
+        int tankW = tanks.isEmpty() ? 0 : 156;
+        activeGuiW = Math.max(90, Math.max(titleW, Math.max(gridW, tankW)));
+        activeGuiH = 22 + tanks.size() * 15 + rows * 19 + 6;
+
+        if (!panel.beginCapture(mc, activeGuiW * 3, activeGuiH * 3, activeGuiW, activeGuiH)) {
             return;
         }
         try {
-            FontRenderer fr = mc.fontRenderer;
+            Gui.drawRect(0, 0, activeGuiW, activeGuiH, 0xCC0D141F);
+            Gui.drawRect(0, 0, activeGuiW, 2, 0xFF33C7FF);
+            Gui.drawRect(0, activeGuiH - 2, activeGuiW, activeGuiH, 0xFF33C7FF);
+            Gui.drawRect(0, 0, 2, activeGuiH, 0xFF33C7FF);
+            Gui.drawRect(activeGuiW - 2, 0, activeGuiW, activeGuiH, 0xFF33C7FF);
 
-            Gui.drawRect(0, 0, GUI_W, GUI_H, 0xCC0D141F);
-            Gui.drawRect(0, 0, GUI_W, 2, 0xFF33C7FF);
-            Gui.drawRect(0, GUI_H - 2, GUI_W, GUI_H, 0xFF33C7FF);
-            Gui.drawRect(0, 0, 2, GUI_H, 0xFF33C7FF);
-            Gui.drawRect(GUI_W - 2, 0, GUI_W, GUI_H, 0xFF33C7FF);
-
-            Gui.drawRect(2, 2, GUI_W - 2, 18, 0xAA16263A);
-            String header = (title != null) ? title : "Container";
-            if (header.length() > 28) {
-                header = header.substring(0, 27) + "...";
-            }
+            Gui.drawRect(2, 2, activeGuiW - 2, 18, 0xAA16263A);
             fr.drawStringWithShadow(header, 8, 6, 0xFFE6F7FF);
 
             int yCursor = 22;
@@ -366,7 +387,7 @@ public final class VRHoloInventoryRenderer {
             if (!tanks.isEmpty()) {
                 for (FluidTankInfo info : tanks) {
                     int barX = 8;
-                    int barW = GUI_W - 16;
+                    int barW = activeGuiW - 16;
                     int barH = 12;
                     Gui.drawRect(barX, yCursor, barX + barW, yCursor + barH, 0xFF1A222D);
 
@@ -382,8 +403,8 @@ public final class VRHoloInventoryRenderer {
                             ? info.fluid.getFluid().getLocalizedName(info.fluid)
                             : "Empty";
                     String label = fluidName + ": " + amount + " / " + info.capacity + " mB";
-                    if (label.length() > 30) {
-                        label = label.substring(0, 29) + "...";
+                    if (label.length() > 26) {
+                        label = label.substring(0, 25) + "...";
                     }
                     fr.drawStringWithShadow(label, barX + 4, yCursor + 2, 0xFFFFFFFF);
                     yCursor += barH + 3;
@@ -397,11 +418,11 @@ public final class VRHoloInventoryRenderer {
                 GLStateManager.glEnable(GL11.GL_DEPTH_TEST);
 
                 for (int i = 0; i < items.size(); i++) {
-                    int col = i % MAX_COLS;
-                    int row = i / MAX_COLS;
+                    int col = i % cols;
+                    int row = i / cols;
                     int sx = startX + col * slotStep;
                     int sy = yCursor + row * slotStep;
-                    if (sy + 18 > GUI_H - 4) break;
+                    if (sy + 18 > activeGuiH - 4) break;
 
                     Gui.drawRect(sx, sy, sx + 18, sy + 18, 0x66223344);
                     ItemStack stack = items.get(i);
@@ -448,8 +469,8 @@ public final class VRHoloInventoryRenderer {
         }
 
         Vector3f roomPos = VRControllerHandler.getInstance().worldToRoom(targetWorldX, targetWorldY, targetWorldZ, partialTicks);
-        float widthMeters = 0.72F * VRClientSettings.arVisorHudScale;
-        float heightMeters = widthMeters * ((float) GUI_H / (float) GUI_W);
+        float widthMeters = activeGuiW * 0.0038F * VRClientSettings.arVisorHudScale;
+        float heightMeters = activeGuiH * 0.0038F * VRClientSettings.arVisorHudScale;
         panel.renderInWorld(roomPos, hmdPos, widthMeters, heightMeters, currentAlpha, true);
     }
 
@@ -463,8 +484,8 @@ public final class VRHoloInventoryRenderer {
 
         boolean smooth = (VRClientSettings.arDisplayMode == ArDisplayMode.VISOR_HUD_SMOOTH_FOLLOW);
         float dist = Math.max(0.5F, VRClientSettings.arVisorHudDistance);
-        float widthMeters = 0.56F * VRClientSettings.arVisorHudScale;
-        float heightMeters = widthMeters * ((float) GUI_H / (float) GUI_W);
+        float widthMeters = activeGuiW * 0.0030F * VRClientSettings.arVisorHudScale;
+        float heightMeters = activeGuiH * 0.0030F * VRClientSettings.arVisorHudScale;
 
         panel.renderOnVisor(
                 hmdPos,
