@@ -55,6 +55,7 @@ public final class VRThaumcraftRenderer {
     private static Class<?> clsINode;
     private static Class<?> clsIAspectContainer;
     private static Method mGetAspects;
+    private static Method mGetObjectAspects;
     private static Method mAspectListGetAspects;
     private static Method mAspectListGetAmount;
     private static Method mAspectGetTag;
@@ -75,6 +76,10 @@ public final class VRThaumcraftRenderer {
         try {
             clsIAspectContainer = Class.forName("thaumcraft.api.aspects.IAspectContainer");
             mGetAspects = clsIAspectContainer.getMethod("getAspects");
+        } catch (Throwable ignored) {}
+        try {
+            Class<?> clsApiHelper = Class.forName("thaumcraft.api.ThaumcraftApiHelper");
+            mGetObjectAspects = clsApiHelper.getMethod("getObjectAspects", ItemStack.class);
         } catch (Throwable ignored) {}
         try {
             Class<?> clsAspectList = Class.forName("thaumcraft.api.aspects.AspectList");
@@ -128,8 +133,20 @@ public final class VRThaumcraftRenderer {
 
         aspects.clear();
         VRTargetInspector.TargetHit hit = VRTargetInspector.inspect(mc, partialTicks);
-        if (hit != null && hit.isTileEntity() && hit.tileEntity != null) {
-            extractAspects(hit.tileEntity);
+        if (hit != null && hit.isBlock()) {
+            if (hit.tileEntity != null) {
+                extractAspectsFromList(getContainerAspects(hit.tileEntity));
+            }
+            if (aspects.isEmpty() && mGetObjectAspects != null) {
+                net.minecraft.block.Block blk = mc.theWorld.getBlock(hit.blockX, hit.blockY, hit.blockZ);
+                if (blk != null) {
+                    int meta = mc.theWorld.getBlockMetadata(hit.blockX, hit.blockY, hit.blockZ);
+                    try {
+                        Object list = mGetObjectAspects.invoke(null, new ItemStack(blk, 1, meta));
+                        extractAspectsFromList(list);
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
 
         if (aspects.isEmpty() && scanProgress <= 0.01F) {
@@ -141,24 +158,33 @@ public final class VRThaumcraftRenderer {
         renderToFbo(mc);
     }
 
-    private void extractAspects(TileEntity te) {
+    private Object getContainerAspects(TileEntity te) {
         initReflection();
         if (te == null || clsIAspectContainer == null || !clsIAspectContainer.isInstance(te)) {
+            return null;
+        }
+        try {
+            return mGetAspects.invoke(te);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void extractAspectsFromList(Object aspectList) {
+        initReflection();
+        if (aspectList == null || mAspectListGetAspects == null) {
             return;
         }
         try {
-            Object aspectList = mGetAspects.invoke(te);
-            if (aspectList != null && mAspectListGetAspects != null) {
-                Object[] arr = (Object[]) mAspectListGetAspects.invoke(aspectList);
-                if (arr != null) {
-                    for (Object asp : arr) {
-                        if (asp == null) continue;
-                        int amt = (Integer) mAspectListGetAmount.invoke(aspectList, asp);
-                        if (amt <= 0) continue;
-                        String tag = String.valueOf(mAspectGetTag.invoke(asp));
-                        int color = (Integer) mAspectGetColor.invoke(asp);
-                        aspects.add(new AspectEntry(tag, amt, color));
-                    }
+            Object[] arr = (Object[]) mAspectListGetAspects.invoke(aspectList);
+            if (arr != null) {
+                for (Object asp : arr) {
+                    if (asp == null) continue;
+                    int amt = (Integer) mAspectListGetAmount.invoke(aspectList, asp);
+                    if (amt <= 0) continue;
+                    String tag = String.valueOf(mAspectGetTag.invoke(asp));
+                    int color = (Integer) mAspectGetColor.invoke(asp);
+                    aspects.add(new AspectEntry(tag, amt, color));
                 }
             }
         } catch (Throwable ignored) {}
@@ -223,7 +249,7 @@ public final class VRThaumcraftRenderer {
             GLStateManager.glEnable(GL11.GL_TEXTURE_2D);
             GLStateManager.glEnable(GL11.GL_BLEND);
             GLStateManager.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GLStateManager.glEnable(GL11.GL_DEPTH_TEST);
+            GLStateManager.glDisable(GL11.GL_DEPTH_TEST);
             GLStateManager.glDepthMask(false);
 
             GLStateManager.glBindTexture(GL11.GL_TEXTURE_2D, panel.getTextureId());

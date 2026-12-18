@@ -370,7 +370,7 @@ public final class VRHandRenderer {
         ItemStack heldItem = (preview != null) ? preview : (isRight
                 ? (mc.thePlayer != null ? mc.thePlayer.getHeldItem() : null)
                 : VRHotbarSelector.getInstance().getOffhandItemStack(mc));
-        boolean skipArm = isThaumometer(heldItem);
+        boolean skipArm = false;
 
         if (!skipArm) {
             int texH = GLStateManager.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
@@ -439,6 +439,11 @@ public final class VRHandRenderer {
         Item item = stack.getItem();
         String name = item.getClass().getName().toLowerCase();
         String unloc = (item.getUnlocalizedName() != null) ? item.getUnlocalizedName().toLowerCase() : "";
+
+        // Thaumometer: treat as TOOL (not block)
+        if (isThaumometer(stack)) {
+            return VRItemCategory.TOOL;
+        }
 
         // Torch (upright flame) - check before 3D block
         if ((item instanceof ItemBlock && Block.getBlockFromItem(item) instanceof BlockTorch)
@@ -616,9 +621,44 @@ public final class VRHandRenderer {
             return;
         }
 
+        boolean isThaumo = isThaumometer(heldItem);
+        Vector3f renderPos = pos;
+        Quaternionf renderRot = rot;
+        boolean twoHandedThaumo = false;
+        if (isThaumo) {
+            VRControllerHandler handler = VRControllerHandler.getInstance();
+            if (handler.isLeftHandTracked() && handler.isRightHandTracked()) {
+                Vector3f lPos = handler.getLeftHandPos();
+                Vector3f rPos = handler.getRightHandPos();
+                if (lPos != null && rPos != null && lPos.distance(rPos) < 0.48F) {
+                    twoHandedThaumo = true;
+                    renderPos = new Vector3f(lPos).add(rPos).mul(0.5F);
+                    Vector3f handRight = new Vector3f(rPos).sub(lPos);
+                    if (handRight.lengthSquared() > 1e-5F) {
+                        handRight.normalize();
+                        Vector3f avgFwd = rot.transform(new Vector3f(0.0F, 0.0F, -1.0F), new Vector3f());
+                        Vector3f upVec = new Vector3f(avgFwd).cross(handRight);
+                        if (upVec.lengthSquared() < 1e-5F) {
+                            upVec.set(0.0F, 1.0F, 0.0F);
+                        } else {
+                            upVec.normalize();
+                        }
+                        Vector3f fwd = new Vector3f(handRight).cross(upVec).normalize();
+                        org.joml.Matrix4f twoHandMat = new org.joml.Matrix4f().set(
+                                handRight.x, handRight.y, handRight.z, 0.0F,
+                                upVec.x, upVec.y, upVec.z, 0.0F,
+                                -fwd.x, -fwd.y, -fwd.z, 0.0F,
+                                0.0F, 0.0F, 0.0F, 1.0F
+                        );
+                        renderRot = new Quaternionf().setFromUnnormalized(twoHandMat);
+                    }
+                }
+            }
+        }
+
         GLStateManager.glPushMatrix();
-        GLStateManager.glTranslatef(pos.x, pos.y, pos.z);
-        applyQuaternionRotation(rot);
+        GLStateManager.glTranslatef(renderPos.x, renderPos.y, renderPos.z);
+        applyQuaternionRotation(renderRot);
 
         float handX = isRight ? 0.015F : -0.015F;
         float handCant = isRight ? -5.0F : 5.0F; // natural inward wrist tilt
@@ -653,59 +693,22 @@ public final class VRHandRenderer {
                 };
         com.gtnhvr.settings.ItemHandOffset offset = VRClientSettings.getHandOffset(offsetCat, isRight);
 
-        boolean isThaumo = isThaumometer(heldItem);
         try {
             if (isThaumo) {
-                // Dedicated Thaumcraft Thaumometer handheld scanner transform:
-                // Supports natural two-handed grip when both hands are brought together (< 0.48m)
-                VRControllerHandler handler = VRControllerHandler.getInstance();
-                boolean twoHanded = false;
-                if (handler.isLeftHandTracked() && handler.isRightHandTracked()) {
-                    Vector3f lPos = handler.getLeftHandPos();
-                    Vector3f rPos = handler.getRightHandPos();
-                    if (lPos != null && rPos != null && lPos.distance(rPos) < 0.48F) {
-                        twoHanded = true;
-                        // Undo single-hand transform and place at midpoint between both hands
-                        GLStateManager.glPopMatrix();
-                        GLStateManager.glPushMatrix();
-                        Vector3f mid = new Vector3f(lPos).add(rPos).mul(0.5F);
-                        GLStateManager.glTranslatef(mid.x, mid.y, mid.z);
-                        Vector3f handRight = new Vector3f(rPos).sub(lPos);
-                        if (handRight.lengthSquared() > 1e-5F) {
-                            handRight.normalize();
-                            Vector3f avgFwd = rot.transform(new Vector3f(0.0F, 0.0F, -1.0F), new Vector3f());
-                            Vector3f upVec = new Vector3f(avgFwd).cross(handRight);
-                            if (upVec.lengthSquared() < 1e-5F) {
-                                upVec.set(0.0F, 1.0F, 0.0F);
-                            } else {
-                                upVec.normalize();
-                            }
-                            Vector3f fwd = new Vector3f(handRight).cross(upVec).normalize();
-                            org.joml.Matrix4f twoHandMat = new org.joml.Matrix4f().set(
-                                    handRight.x, handRight.y, handRight.z, 0.0F,
-                                    upVec.x, upVec.y, upVec.z, 0.0F,
-                                    -fwd.x, -fwd.y, -fwd.z, 0.0F,
-                                    0.0F, 0.0F, 0.0F, 1.0F
-                            );
-                            applyQuaternionRotation(new Quaternionf().setFromUnnormalized(twoHandMat));
-                        } else {
-                            applyQuaternionRotation(rot);
-                        }
-                        float twoHandScale = 0.36F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
-                        GLStateManager.glScalef(twoHandScale, twoHandScale, twoHandScale);
-                        GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F);
-                    }
-                }
-                if (!twoHanded) {
+                if (twoHandedThaumo) {
+                    float twoHandScale = 0.34F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
+                    GLStateManager.glScalef(twoHandScale, twoHandScale, twoHandScale);
+                    GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F);
+                } else {
                     GLStateManager.glTranslatef(handX + offset.posX, 0.045F + offset.posY, -0.140F + offset.posZ);
                     GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
                     if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
                     if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
                     if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                    float thaumoScale = 0.28F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
+                    float thaumoScale = 0.26F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
                     GLStateManager.glScalef(thaumoScale, thaumoScale, thaumoScale);
-                    GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F); // center scanner.obj (Thaumcraft translates 0.5, 0.5, 0.5)
-                    GLStateManager.glRotatef(30.0F, 1.0F, 0.0F, 0.0F); // tilt screen up towards face
+                    GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F);
+                    GLStateManager.glRotatef(30.0F, 1.0F, 0.0F, 0.0F);
                 }
             } else {
                 switch (category) {
