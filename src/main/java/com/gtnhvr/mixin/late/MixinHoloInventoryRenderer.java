@@ -2,6 +2,7 @@ package com.gtnhvr.mixin.late;
 
 import com.gtnhvr.HeadPoseController;
 import com.gtnhvr.OpenXRRuntime;
+import com.gtnhvr.gui.ar.VRHoloInventoryRenderer;
 import com.gtnhvr.settings.VRClientSettings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ActiveRenderInfo;
@@ -35,10 +36,6 @@ public abstract class MixinHoloInventoryRenderer {
 
     @Shadow(remap = false)
     private static double renderPosZ;
-
-    private static volatile boolean gtnhvr$inStereoEyePass = false;
-    private static int gtnhvr$currentEyeIndex = 0;
-    private static float gtnhvr$currentPartialTicks = 1.0F;
 
     private static boolean gtnhvr$ariInit = false;
     private static FloatBuffer gtnhvr$ariProjBuf;
@@ -92,7 +89,7 @@ public abstract class MixinHoloInventoryRenderer {
         if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arHoloInventory) {
             return;
         }
-        if (!gtnhvr$inStereoEyePass) {
+        if (!VRHoloInventoryRenderer.isInStereoEyePass()) {
             // Suppress non-VR / 2D pass; VR renders natively inside renderStereoOverlays per eye
             ci.cancel();
             return;
@@ -126,16 +123,18 @@ public abstract class MixinHoloInventoryRenderer {
         float farPlane = (mc.gameSettings != null)
                 ? Math.max(128.0F, mc.gameSettings.renderDistanceChunks * 32.0F)
                 : 256.0F;
-        FloatBuffer eyeProj = OpenXRRuntime.getEyeProjectionBuffer(gtnhvr$currentEyeIndex, 0.05F, farPlane);
-        FloatBuffer eyeMv = OpenXRRuntime.getEyeModelViewBuffer(gtnhvr$currentEyeIndex, gtnhvr$currentPartialTicks);
+        int eyeIndex = VRHoloInventoryRenderer.getCurrentEyeIndex();
+        float partialTicks = VRHoloInventoryRenderer.getCurrentPartialTicks();
+        FloatBuffer eyeProj = OpenXRRuntime.getEyeProjectionBuffer(eyeIndex, 0.05F, farPlane);
+        FloatBuffer eyeMv = OpenXRRuntime.getEyeModelViewBuffer(eyeIndex, partialTicks);
         gtnhvr$copyBuffer(eyeProj, gtnhvr$ariProjBuf);
         gtnhvr$copyBuffer(eyeMv, gtnhvr$ariMvBuf);
 
         EntityLivingBase viewEntity = (mc.renderViewEntity != null) ? mc.renderViewEntity : mc.thePlayer;
         if (viewEntity != null) {
-            renderPosX = viewEntity.prevPosX + (viewEntity.posX - viewEntity.prevPosX) * (double) gtnhvr$currentPartialTicks;
-            renderPosY = viewEntity.prevPosY + (viewEntity.posY - viewEntity.prevPosY) * (double) gtnhvr$currentPartialTicks;
-            renderPosZ = viewEntity.prevPosZ + (viewEntity.posZ - viewEntity.prevPosZ) * (double) gtnhvr$currentPartialTicks;
+            renderPosX = viewEntity.prevPosX + (viewEntity.posX - viewEntity.prevPosX) * (double) partialTicks;
+            renderPosY = viewEntity.prevPosY + (viewEntity.posY - viewEntity.prevPosY) * (double) partialTicks;
+            renderPosZ = viewEntity.prevPosZ + (viewEntity.posZ - viewEntity.prevPosZ) * (double) partialTicks;
         }
 
         Vector3f gaze = HeadPoseController.getWorldGazeDirection();
@@ -171,18 +170,8 @@ public abstract class MixinHoloInventoryRenderer {
 
     @Inject(method = "renderMerchant", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
     private void gtnhvr$cancelFlatMerchantDrawInVR(CallbackInfo ci) {
-        if (OpenXRRuntime.isVRStereoActive() && VRClientSettings.arHoloInventory && !gtnhvr$inStereoEyePass) {
+        if (OpenXRRuntime.isVRStereoActive() && VRClientSettings.arHoloInventory && !VRHoloInventoryRenderer.isInStereoEyePass()) {
             ci.cancel();
         }
-    }
-
-    public static void beginStereoEyePass(int eyeIndex, float partialTicks) {
-        gtnhvr$currentEyeIndex = eyeIndex;
-        gtnhvr$currentPartialTicks = partialTicks;
-        gtnhvr$inStereoEyePass = true;
-    }
-
-    public static void endStereoEyePass() {
-        gtnhvr$inStereoEyePass = false;
     }
 }

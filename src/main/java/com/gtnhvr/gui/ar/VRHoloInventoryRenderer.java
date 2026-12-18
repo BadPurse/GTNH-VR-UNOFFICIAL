@@ -1,7 +1,6 @@
 package com.gtnhvr.gui.ar;
 
 import com.gtnhvr.OpenXRRuntime;
-import com.gtnhvr.mixin.late.MixinHoloInventoryRenderer;
 import com.gtnhvr.settings.VRClientSettings;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import net.minecraft.client.Minecraft;
@@ -23,6 +22,14 @@ public final class VRHoloInventoryRenderer {
     private static boolean reflectionInit = false;
     private static Object holoRendererInstance = null;
     private static Method doEventMethod = null;
+
+    private static volatile boolean inStereoEyePass = false;
+    private static int currentEyeIndex = 0;
+    private static float currentPartialTicks = 1.0F;
+
+    public static boolean isInStereoEyePass() { return inStereoEyePass; }
+    public static int getCurrentEyeIndex() { return currentEyeIndex; }
+    public static float getCurrentPartialTicks() { return currentPartialTicks; }
 
     private VRHoloInventoryRenderer() {}
 
@@ -74,13 +81,15 @@ public final class VRHoloInventoryRenderer {
         }
 
         MovingObjectPosition savedMop = mc.objectMouseOver;
-        MixinHoloInventoryRenderer.beginStereoEyePass(eyeIndex, partialTicks);
+        currentEyeIndex = eyeIndex;
+        currentPartialTicks = partialTicks;
+        inStereoEyePass = true;
         try {
             mc.objectMouseOver = hit.mop;
             doEventMethod.invoke(holoRendererInstance, partialTicks);
         } catch (Throwable ignored) {
         } finally {
-            MixinHoloInventoryRenderer.endStereoEyePass();
+            inStereoEyePass = false;
             mc.objectMouseOver = savedMop;
         }
     }
