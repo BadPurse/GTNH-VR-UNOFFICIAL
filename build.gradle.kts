@@ -23,6 +23,10 @@ tasks.withType<Jar>().configureEach {
     }
 }
 
+tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar") {
+    relocate("org.lwjgl.openxr", "com.gtnhvr.openxr")
+}
+
 val unsealedLwjgl = tasks.register<Jar>("unsealedLwjgl") {
     val lwjglConfig = configurations.detachedConfiguration(
         dependencies.create("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209")

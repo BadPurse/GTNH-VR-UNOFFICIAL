@@ -72,6 +72,26 @@ public final class OpenXRRuntime {
 
     private OpenXRRuntime() {}
 
+    private static void ensureOpenXrNativeLoaded() {
+        try {
+            String existing = System.getProperty("org.lwjgl.openxr.libname");
+            if (existing != null && !existing.isEmpty()) return;
+            try (java.io.InputStream in = OpenXRRuntime.class.getResourceAsStream("/windows/x64/org/lwjgl/openxr/openxr-loader.dll")) {
+                if (in == null) return;
+                java.io.File tempDir = new java.io.File(System.getProperty("java.io.tmpdir"), "gtnhvr-openxr");
+                if (!tempDir.exists()) tempDir.mkdirs();
+                java.io.File dll = new java.io.File(tempDir, "openxr-loader.dll");
+                if (!dll.exists() || dll.length() == 0L) {
+                    java.nio.file.Files.copy(in, dll.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                org.lwjgl.system.Configuration.OPENXR_LIBRARY_NAME.set(dll.getAbsolutePath());
+                GTNHVRLog.info("OpenXR loader extracted to %s", dll.getAbsolutePath());
+            }
+        } catch (Throwable t) {
+            GTNHVRLog.warn("Failed to extract bundled openxr-loader.dll: %s", t);
+        }
+    }
+
     public static synchronized boolean initialize() {
         if (initialized && sessionRunning) return true;
         try {
@@ -79,6 +99,7 @@ public final class OpenXRRuntime {
             if (com.gtnhvr.settings.VRClientSettings.graphicsApi == com.gtnhvr.settings.GraphicsApi.VULKAN) {
                 GTNHVRLog.warn("Graphics API VULKAN requested, but this build submits frames through OpenGL only; using OpenGL");
             }
+            ensureOpenXrNativeLoaded();
             try {
                 org.lwjgl.openxr.XR.create();
             } catch (IllegalStateException ignored) {
