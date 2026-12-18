@@ -70,6 +70,25 @@ public class VRSettingsItemOffsets extends VROptionsSet {
 
     public VRSettingsItemOffsets(VRSettingsScreen screen, VROptionsSet previousSet) {
         super(screen, previousSet);
+        autoSelectHeldCategory();
+    }
+
+    private static void autoSelectHeldCategory() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null) return;
+        ItemStack held = mc.thePlayer.getHeldItem();
+        if (held == null || held.getItem() == null) return;
+        VRHandRenderer.VRItemCategory cat = VRHandRenderer.getItemCategory(held);
+        currentCategory = switch (cat) {
+            case BLOCK_3D -> OffsetCategory.BLOCKS;
+            case SWORD -> OffsetCategory.SWORDS;
+            case TOOL -> OffsetCategory.TOOLS;
+            case TINKER -> OffsetCategory.TINKER;
+            case TORCH -> OffsetCategory.TORCHES;
+            case BOW -> OffsetCategory.BOWS;
+            case CONSUMABLE, GENERIC -> OffsetCategory.ITEMS;
+        };
+        currentPreviewIndex = 0;
     }
 
     public static OffsetCategory getCurrentCategory() {
@@ -231,12 +250,26 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 I18n.format("visor.options.item_offsets.category.tooltip")
         ));
 
-        // Row 0 RIGHT: Hand switcher (Right / Left)
+        // Row 0 RIGHT: Hand mode switcher (Symmetric Both -> Right Only -> Left Only)
         widgets.add(new OptionWidget.ButtonWidget(
                 OptionWidgetPosition.RIGHT, 0,
-                () -> "§6" + I18n.format("visor.options.item_offsets.hand", currentHand.getDisplayName()),
                 () -> {
-                    currentHand = (currentHand == HandTarget.RIGHT) ? HandTarget.LEFT : HandTarget.RIGHT;
+                    String modeLabel = VRClientSettings.symmetricItemOffsets
+                            ? I18n.format("visor.options.item_offsets.hand.symmetric")
+                            : currentHand.getDisplayName();
+                    return "§6" + I18n.format("visor.options.item_offsets.hand", modeLabel);
+                },
+                () -> {
+                    if (VRClientSettings.symmetricItemOffsets) {
+                        VRClientSettings.symmetricItemOffsets = false;
+                        currentHand = HandTarget.RIGHT;
+                    } else if (currentHand == HandTarget.RIGHT) {
+                        currentHand = HandTarget.LEFT;
+                    } else {
+                        VRClientSettings.symmetricItemOffsets = true;
+                        currentHand = HandTarget.RIGHT;
+                    }
+                    VRClientSettings.save();
                     this.init();
                 },
                 I18n.format("visor.options.item_offsets.hand.tooltip")
@@ -253,25 +286,25 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 I18n.format("visor.options.item_offsets.preview_item.tooltip")
         ));
 
-        // Row 1 RIGHT: Scale (0.05 to 2.00)
+        // Row 1 RIGHT: Scale multiplier (0.25x to 2.50x, default 1.00x)
         widgets.add(new OptionWidget.SliderWidget(
                 OptionWidgetPosition.RIGHT, 1,
                 I18n.format("visor.options.item_offsets.scale"),
-                0.05f, 2.00f, 0.01f,
+                0.25f, 2.50f, 0.05f,
                 () -> getActiveOffset().scale,
                 v -> {
                     getActiveOffset().scale = v;
                     VRClientSettings.save();
                 },
-                v -> String.format("%.2f", v),
+                v -> String.format("%.2fx", v),
                 I18n.format("visor.options.item_offsets.scale.tooltip")
         ));
 
-        // Row 2 LEFT: Pos X (-0.500m to +0.500m)
+        // Row 2 LEFT: Pos X (-0.300m to +0.300m)
         widgets.add(new OptionWidget.SliderWidget(
                 OptionWidgetPosition.LEFT, 2,
                 I18n.format("visor.options.item_offsets.pos_x"),
-                -0.500f, 0.500f, 0.005f,
+                -0.300f, 0.300f, 0.005f,
                 () -> getActiveOffset().posX,
                 v -> {
                     getActiveOffset().posX = v;
@@ -281,11 +314,11 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 I18n.format("visor.options.item_offsets.pos_x.tooltip")
         ));
 
-        // Row 2 RIGHT: Pos Y (-0.500m to +0.500m)
+        // Row 2 RIGHT: Pos Y (-0.300m to +0.300m)
         widgets.add(new OptionWidget.SliderWidget(
                 OptionWidgetPosition.RIGHT, 2,
                 I18n.format("visor.options.item_offsets.pos_y"),
-                -0.500f, 0.500f, 0.005f,
+                -0.300f, 0.300f, 0.005f,
                 () -> getActiveOffset().posY,
                 v -> {
                     getActiveOffset().posY = v;
@@ -295,11 +328,11 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 I18n.format("visor.options.item_offsets.pos_y.tooltip")
         ));
 
-        // Row 3 LEFT: Pos Z (-0.500m to +0.500m)
+        // Row 3 LEFT: Pos Z (-0.300m to +0.300m)
         widgets.add(new OptionWidget.SliderWidget(
                 OptionWidgetPosition.LEFT, 3,
                 I18n.format("visor.options.item_offsets.pos_z"),
-                -0.500f, 0.500f, 0.005f,
+                -0.300f, 0.300f, 0.005f,
                 () -> getActiveOffset().posZ,
                 v -> {
                     getActiveOffset().posZ = v;
@@ -358,6 +391,7 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 () -> {
                     VRClientSettings.resetHandOffset(currentCategory, currentHand == HandTarget.RIGHT);
                     VRClientSettings.save();
+                    com.gtnhvr.gui.VRItemAutoAnalyzer.clearCache();
                     this.init();
                 },
                 I18n.format("visor.options.item_offsets.reset.tooltip")

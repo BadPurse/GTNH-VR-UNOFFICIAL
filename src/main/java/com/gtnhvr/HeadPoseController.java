@@ -92,11 +92,34 @@ public final class HeadPoseController {
         return currentHmdWorldYaw;
     }
 
+    /**
+     * Converts a room-space direction vector (-Z forward, +X right, +Y up) into Minecraft world space
+     * using the current calibrated baseYaw.
+     */
+    public static org.joml.Vector3f roomDirToWorldDir(org.joml.Vector3f roomDir) {
+        if (roomDir == null) return null;
+        float baseYawRad = (float) Math.toRadians(baseYaw);
+        float cos = (float) Math.cos(baseYawRad);
+        float sin = (float) Math.sin(baseYawRad);
+        float wx = -roomDir.x * cos + roomDir.z * sin;
+        float wz = -roomDir.x * sin - roomDir.z * cos;
+        float wy = roomDir.y;
+        org.joml.Vector3f out = new org.joml.Vector3f(wx, wy, wz);
+        if (out.lengthSquared() > 1e-6F) {
+            out.normalize();
+        }
+        return out;
+    }
+
     private static org.joml.Vector3f selectLookHandDirection(Entity entity) {
         VRControllerHandler handler = VRControllerHandler.getInstance();
         com.gtnhvr.gameplay.tasks.VRTaskBow bow = com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance();
         if (bow.hasAim()) {
             return bow.getAimDirectionWorld(handler);
+        }
+        org.joml.Vector3f thaumoDir = com.gtnhvr.gui.VRHandRenderer.getThaumometerScanDirWorld(Minecraft.getMinecraft());
+        if (thaumoDir != null) {
+            return thaumoDir;
         }
         boolean flying = false;
         if (entity instanceof net.minecraft.entity.player.EntityPlayer player) {

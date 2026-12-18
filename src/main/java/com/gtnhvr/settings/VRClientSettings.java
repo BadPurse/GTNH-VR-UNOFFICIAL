@@ -65,41 +65,44 @@ public final class VRClientSettings {
     public static boolean leftHanded = false;
     public static boolean hapticsEnabled = true;
 
-    // Custom Hand / Item Offsets (Per-Hand & Per-Category)
-    public static final ItemHandOffset DEFAULT_TOOL_RIGHT = new ItemHandOffset(0.41f, 0.025f, 0.355f, 0.23f, -23.0f, 0.0f, -19.0f);
-    public static final ItemHandOffset DEFAULT_TOOL_LEFT = new ItemHandOffset(0.41f, 0.035f, 0.355f, 0.24f, -23.0f, 0.0f, -26.0f);
-    public static ItemHandOffset toolRight = new ItemHandOffset(0.41f, 0.025f, 0.355f, 0.23f, -23.0f, 0.0f, -19.0f);
-    public static ItemHandOffset toolLeft = new ItemHandOffset(0.41f, 0.035f, 0.355f, 0.24f, -23.0f, 0.0f, -26.0f);
+    // Custom Hand / Item Offsets (Zero-centered: 1.0x scale, 0.00m pos, 0° rot)
+    public static boolean symmetricItemOffsets = true;
+    private static final int ITEM_OFFSETS_VERSION = 2;
 
-    public static final ItemHandOffset DEFAULT_TINKER_RIGHT = new ItemHandOffset(0.41f, 0.375f, 0.500f, 0.375f, -19.0f, 37.0f, -61.0f);
-    public static final ItemHandOffset DEFAULT_TINKER_LEFT = new ItemHandOffset(0.41f, 0.405f, 0.500f, 0.405f, -12.0f, 37.0f, -68.0f);
-    public static ItemHandOffset tinkerRight = new ItemHandOffset(0.41f, 0.375f, 0.500f, 0.375f, -19.0f, 37.0f, -61.0f);
-    public static ItemHandOffset tinkerLeft = new ItemHandOffset(0.41f, 0.405f, 0.500f, 0.405f, -12.0f, 37.0f, -68.0f);
+    public static final ItemHandOffset DEFAULT_TOOL_RIGHT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_TOOL_LEFT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset toolRight = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset toolLeft = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
-    public static final ItemHandOffset DEFAULT_SWORD_RIGHT = new ItemHandOffset(0.30f, 0.005f, 0.265f, 0.24f, -19.0f, 0.0f, -12.0f);
-    public static final ItemHandOffset DEFAULT_SWORD_LEFT = new ItemHandOffset(0.30f, 0.035f, 0.265f, 0.24f, -19.0f, 2.0f, -23.0f);
-    public static ItemHandOffset swordRight = new ItemHandOffset(0.30f, 0.005f, 0.265f, 0.24f, -19.0f, 0.0f, -12.0f);
-    public static ItemHandOffset swordLeft = new ItemHandOffset(0.30f, 0.035f, 0.265f, 0.24f, -19.0f, 2.0f, -23.0f);
+    public static final ItemHandOffset DEFAULT_TINKER_RIGHT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_TINKER_LEFT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset tinkerRight = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset tinkerLeft = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
-    public static final ItemHandOffset DEFAULT_BLOCK_RIGHT = new ItemHandOffset(0.20f, -0.14f, 0.11f, -0.065f, 5.0f, -149.0f, -5.0f);
-    public static final ItemHandOffset DEFAULT_BLOCK_LEFT = new ItemHandOffset(0.20f, 0.035f, 0.11f, 0.16f, 2.0f, -40.0f, -5.0f);
-    public static ItemHandOffset blockRight = new ItemHandOffset(0.20f, -0.14f, 0.11f, -0.065f, 5.0f, -149.0f, -5.0f);
-    public static ItemHandOffset blockLeft = new ItemHandOffset(0.20f, 0.035f, 0.11f, 0.16f, 2.0f, -40.0f, -5.0f);
+    public static final ItemHandOffset DEFAULT_SWORD_RIGHT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_SWORD_LEFT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset swordRight = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset swordLeft = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
-    public static final ItemHandOffset DEFAULT_TORCH_RIGHT = new ItemHandOffset(0.26f, -0.045f, -0.075f, -0.11f, -2.0f, 93.0f, 26.0f);
-    public static final ItemHandOffset DEFAULT_TORCH_LEFT = new ItemHandOffset(0.24f, 0.005f, -0.075f, -0.10f, 5.0f, 93.0f, 26.0f);
-    public static ItemHandOffset torchRight = new ItemHandOffset(0.26f, -0.045f, -0.075f, -0.11f, -2.0f, 93.0f, 26.0f);
-    public static ItemHandOffset torchLeft = new ItemHandOffset(0.24f, 0.005f, -0.075f, -0.10f, 5.0f, 93.0f, 26.0f);
+    public static final ItemHandOffset DEFAULT_BLOCK_RIGHT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_BLOCK_LEFT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset blockRight = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset blockLeft = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
-    public static final ItemHandOffset DEFAULT_BOW_RIGHT = new ItemHandOffset(0.28f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    public static final ItemHandOffset DEFAULT_BOW_LEFT = new ItemHandOffset(0.28f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    public static ItemHandOffset bowRight = new ItemHandOffset(0.28f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    public static ItemHandOffset bowLeft = new ItemHandOffset(0.28f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_TORCH_RIGHT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_TORCH_LEFT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset torchRight = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset torchLeft = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
-    public static final ItemHandOffset DEFAULT_ITEM_RIGHT = new ItemHandOffset(0.20f, -0.075f, 0.0f, 0.0f, 16.0f, 9.0f, 16.0f);
-    public static final ItemHandOffset DEFAULT_ITEM_LEFT = new ItemHandOffset(0.20f, 0.075f, 0.0f, -0.005f, 47.0f, -23.0f, 180.0f);
-    public static ItemHandOffset itemRight = new ItemHandOffset(0.20f, -0.075f, 0.0f, 0.0f, 16.0f, 9.0f, 16.0f);
-    public static ItemHandOffset itemLeft = new ItemHandOffset(0.20f, 0.075f, 0.0f, -0.005f, 47.0f, -23.0f, 180.0f);
+    public static final ItemHandOffset DEFAULT_BOW_RIGHT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_BOW_LEFT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset bowRight = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset bowLeft = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+    public static final ItemHandOffset DEFAULT_ITEM_RIGHT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static final ItemHandOffset DEFAULT_ITEM_LEFT = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset itemRight = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    public static ItemHandOffset itemLeft = new ItemHandOffset(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
     // Compatibility fields
     public static float toolScale = 0.36f;
@@ -135,15 +138,16 @@ public final class VRClientSettings {
     public static float itemRoll = 0.0f;
 
     public static ItemHandOffset getHandOffset(com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.OffsetCategory cat, boolean isRight) {
-        if (cat == null) return isRight ? itemRight : itemLeft;
+        boolean rightSlot = symmetricItemOffsets || isRight;
+        if (cat == null) return rightSlot ? itemRight : itemLeft;
         return switch (cat) {
-            case TOOLS -> isRight ? toolRight : toolLeft;
-            case TINKER -> isRight ? tinkerRight : tinkerLeft;
-            case SWORDS -> isRight ? swordRight : swordLeft;
-            case BLOCKS -> isRight ? blockRight : blockLeft;
-            case TORCHES -> isRight ? torchRight : torchLeft;
-            case BOWS -> isRight ? bowRight : bowLeft;
-            case ITEMS -> isRight ? itemRight : itemLeft;
+            case TOOLS -> rightSlot ? toolRight : toolLeft;
+            case TINKER -> rightSlot ? tinkerRight : tinkerLeft;
+            case SWORDS -> rightSlot ? swordRight : swordLeft;
+            case BLOCKS -> rightSlot ? blockRight : blockLeft;
+            case TORCHES -> rightSlot ? torchRight : torchLeft;
+            case BOWS -> rightSlot ? bowRight : bowLeft;
+            case ITEMS -> rightSlot ? itemRight : itemLeft;
         };
     }
 
@@ -161,9 +165,20 @@ public final class VRClientSettings {
     }
 
     public static void resetHandOffset(com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.OffsetCategory cat, boolean isRight) {
-        ItemHandOffset target = getHandOffset(cat, isRight);
-        ItemHandOffset def = getDefaultHandOffset(cat, isRight);
-        target.copyFrom(def);
+        if (symmetricItemOffsets) {
+            ItemHandOffset rightTarget = getHandOffset(cat, true);
+            ItemHandOffset def = getDefaultHandOffset(cat, true);
+            rightTarget.copyFrom(def);
+            // Also reset underlying left slot directly
+            boolean prevSym = symmetricItemOffsets;
+            symmetricItemOffsets = false;
+            getHandOffset(cat, false).copyFrom(getDefaultHandOffset(cat, false));
+            symmetricItemOffsets = prevSym;
+        } else {
+            ItemHandOffset target = getHandOffset(cat, isRight);
+            ItemHandOffset def = getDefaultHandOffset(cat, isRight);
+            target.copyFrom(def);
+        }
     }
 
     // Movement
@@ -434,20 +449,48 @@ public final class VRClientSettings {
             worldSupportedHeightMode = config.getInt("worldSupportedHeightMode", "world", worldSupportedHeightMode, 0, 2, "0: Both, 1: Match Model, 2: Real Size");
 
             // Custom Hand Offsets (Per-Hand & Per-Category)
-            loadOffset("tool_right", toolRight, DEFAULT_TOOL_RIGHT);
-            loadOffset("tool_left", toolLeft, DEFAULT_TOOL_LEFT);
-            loadOffset("tinker_right", tinkerRight, DEFAULT_TINKER_RIGHT);
-            loadOffset("tinker_left", tinkerLeft, DEFAULT_TINKER_LEFT);
-            loadOffset("sword_right", swordRight, DEFAULT_SWORD_RIGHT);
-            loadOffset("sword_left", swordLeft, DEFAULT_SWORD_LEFT);
-            loadOffset("block_right", blockRight, DEFAULT_BLOCK_RIGHT);
-            loadOffset("block_left", blockLeft, DEFAULT_BLOCK_LEFT);
-            loadOffset("torch_right", torchRight, DEFAULT_TORCH_RIGHT);
-            loadOffset("torch_left", torchLeft, DEFAULT_TORCH_LEFT);
-            loadOffset("bow_right", bowRight, DEFAULT_BOW_RIGHT);
-            loadOffset("bow_left", bowLeft, DEFAULT_BOW_LEFT);
-            loadOffset("item_right", itemRight, DEFAULT_ITEM_RIGHT);
-            loadOffset("item_left", itemLeft, DEFAULT_ITEM_LEFT);
+            symmetricItemOffsets = config.get("custom_hands", "symmetric_item_offsets", true).getBoolean();
+            int offsetsVer = config.get("custom_hands", "offsets_version", 1).getInt();
+            if (offsetsVer < ITEM_OFFSETS_VERSION) {
+                // Migrate away from legacy un-normalized offsets to clean zero-centered defaults
+                config.get("custom_hands", "offsets_version", ITEM_OFFSETS_VERSION).set(ITEM_OFFSETS_VERSION);
+                toolRight.copyFrom(DEFAULT_TOOL_RIGHT); toolLeft.copyFrom(DEFAULT_TOOL_LEFT);
+                tinkerRight.copyFrom(DEFAULT_TINKER_RIGHT); tinkerLeft.copyFrom(DEFAULT_TINKER_LEFT);
+                swordRight.copyFrom(DEFAULT_SWORD_RIGHT); swordLeft.copyFrom(DEFAULT_SWORD_LEFT);
+                blockRight.copyFrom(DEFAULT_BLOCK_RIGHT); blockLeft.copyFrom(DEFAULT_BLOCK_LEFT);
+                torchRight.copyFrom(DEFAULT_TORCH_RIGHT); torchLeft.copyFrom(DEFAULT_TORCH_LEFT);
+                bowRight.copyFrom(DEFAULT_BOW_RIGHT); bowLeft.copyFrom(DEFAULT_BOW_LEFT);
+                itemRight.copyFrom(DEFAULT_ITEM_RIGHT); itemLeft.copyFrom(DEFAULT_ITEM_LEFT);
+                saveOffset("tool_right", toolRight, DEFAULT_TOOL_RIGHT);
+                saveOffset("tool_left", toolLeft, DEFAULT_TOOL_LEFT);
+                saveOffset("tinker_right", tinkerRight, DEFAULT_TINKER_RIGHT);
+                saveOffset("tinker_left", tinkerLeft, DEFAULT_TINKER_LEFT);
+                saveOffset("sword_right", swordRight, DEFAULT_SWORD_RIGHT);
+                saveOffset("sword_left", swordLeft, DEFAULT_SWORD_LEFT);
+                saveOffset("block_right", blockRight, DEFAULT_BLOCK_RIGHT);
+                saveOffset("block_left", blockLeft, DEFAULT_BLOCK_LEFT);
+                saveOffset("torch_right", torchRight, DEFAULT_TORCH_RIGHT);
+                saveOffset("torch_left", torchLeft, DEFAULT_TORCH_LEFT);
+                saveOffset("bow_right", bowRight, DEFAULT_BOW_RIGHT);
+                saveOffset("bow_left", bowLeft, DEFAULT_BOW_LEFT);
+                saveOffset("item_right", itemRight, DEFAULT_ITEM_RIGHT);
+                saveOffset("item_left", itemLeft, DEFAULT_ITEM_LEFT);
+            } else {
+                loadOffset("tool_right", toolRight, DEFAULT_TOOL_RIGHT);
+                loadOffset("tool_left", toolLeft, DEFAULT_TOOL_LEFT);
+                loadOffset("tinker_right", tinkerRight, DEFAULT_TINKER_RIGHT);
+                loadOffset("tinker_left", tinkerLeft, DEFAULT_TINKER_LEFT);
+                loadOffset("sword_right", swordRight, DEFAULT_SWORD_RIGHT);
+                loadOffset("sword_left", swordLeft, DEFAULT_SWORD_LEFT);
+                loadOffset("block_right", blockRight, DEFAULT_BLOCK_RIGHT);
+                loadOffset("block_left", blockLeft, DEFAULT_BLOCK_LEFT);
+                loadOffset("torch_right", torchRight, DEFAULT_TORCH_RIGHT);
+                loadOffset("torch_left", torchLeft, DEFAULT_TORCH_LEFT);
+                loadOffset("bow_right", bowRight, DEFAULT_BOW_RIGHT);
+                loadOffset("bow_left", bowLeft, DEFAULT_BOW_LEFT);
+                loadOffset("item_right", itemRight, DEFAULT_ITEM_RIGHT);
+                loadOffset("item_left", itemLeft, DEFAULT_ITEM_LEFT);
+            }
 
             // Sync compatibility aliases
             autoHeight = heightAuto;
@@ -709,6 +752,8 @@ public final class VRClientSettings {
             config.get("mods", "arVisorFollowSpeed", 6.00D).set((double) arVisorFollowSpeed);
 
             // Custom Hand Offsets (Per-Hand & Per-Category)
+            config.get("custom_hands", "symmetric_item_offsets", true).set(symmetricItemOffsets);
+            config.get("custom_hands", "offsets_version", ITEM_OFFSETS_VERSION).set(ITEM_OFFSETS_VERSION);
             saveOffset("tool_right", toolRight, DEFAULT_TOOL_RIGHT);
             saveOffset("tool_left", toolLeft, DEFAULT_TOOL_LEFT);
             saveOffset("tinker_right", tinkerRight, DEFAULT_TINKER_RIGHT);

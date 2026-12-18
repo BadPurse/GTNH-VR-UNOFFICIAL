@@ -149,10 +149,13 @@ public final class VRHandRenderer {
         if (mv != null) GLStateManager.glLoadMatrix(mv);
 
         try {
-            // Render Right Hand Crosshair & Laser
+            boolean mainThaumo = (mc.thePlayer != null && isThaumometer(mc.thePlayer.getHeldItem()));
+            boolean offThaumo = (mc.thePlayer != null && isThaumometer(VRHotbarSelector.getInstance().getOffhandItemStack(mc)));
+            boolean holdingThaumo = mainThaumo || offThaumo;
+            // Render Right Hand Crosshair & Laser (or only one crosshair when holding Thaumometer)
             String crossAnchor = VROverlayConfig.get(VROverlayConfig.CROSSHAIR).anchor;
-            boolean showRight = !crossAnchor.equals("OFFHAND");
-            boolean showLeft = !crossAnchor.equals("MAIN_HAND");
+            boolean showRight = !crossAnchor.equals("OFFHAND") && (!holdingThaumo || mainThaumo);
+            boolean showLeft = !crossAnchor.equals("MAIN_HAND") && (!holdingThaumo || (!mainThaumo && offThaumo));
             if (showRight && handler.isRightHandTracked()) {
                 renderSingleHandCrosshair(mc, handler, eyeIndex, false, partialTicks, camX, camY, camZ);
             }
@@ -174,6 +177,25 @@ public final class VRHandRenderer {
 
         MovingObjectPosition mop = com.gtnhvr.VRHandAimPicker.getHitResult(isLeft);
         net.minecraft.util.Vec3 aimHit = com.gtnhvr.VRHandAimPicker.getAimHitPos(isLeft);
+
+        // When holding Thaumometer, aim the single crosshair along the perpendicular glass scan ray
+        boolean holdingThaumo = mc.thePlayer != null && (isThaumometer(mc.thePlayer.getHeldItem())
+                || isThaumometer(VRHotbarSelector.getInstance().getOffhandItemStack(mc)));
+        if (holdingThaumo && mc.theWorld != null) {
+            Vector3f scanDir = getThaumometerScanDirWorld(mc);
+            if (scanDir != null) {
+                double eyeX = camX;
+                double eyeY = camY + (double) mc.thePlayer.getEyeHeight();
+                double eyeZ = camZ;
+                handPos = new Vector3f((float) eyeX, (float) eyeY, (float) eyeZ);
+                handDir = scanDir;
+                net.minecraft.util.Vec3 start = net.minecraft.util.Vec3.createVectorHelper(eyeX, eyeY, eyeZ);
+                net.minecraft.util.Vec3 end = net.minecraft.util.Vec3.createVectorHelper(
+                        eyeX + scanDir.x * 6.0D, eyeY + scanDir.y * 6.0D, eyeZ + scanDir.z * 6.0D);
+                mop = mc.theWorld.rayTraceBlocks(start, end);
+                aimHit = (mop != null) ? mop.hitVec : null;
+            }
+        }
 
         Vector3f crossPos = new Vector3f();
         int sideHit = -1;
@@ -370,7 +392,8 @@ public final class VRHandRenderer {
         ItemStack heldItem = (preview != null) ? preview : (isRight
                 ? (mc.thePlayer != null ? mc.thePlayer.getHeldItem() : null)
                 : VRHotbarSelector.getInstance().getOffhandItemStack(mc));
-        boolean skipArm = false;
+        // Hide the arm mesh on the bow hand (VisorEssentials HandRenderState.WORLD_HAND_ITEM_ONLY)
+        boolean skipArm = (preview == null && com.gtnhvr.gameplay.tasks.VRTaskBow.isBowItem(heldItem));
 
         if (!skipArm) {
             int texH = GLStateManager.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
@@ -451,8 +474,8 @@ public final class VRHandRenderer {
             return VRItemCategory.TORCH;
         }
 
-        // Bow - check before tool
-        if (item instanceof ItemBow || name.contains("bow") || unloc.contains("bow")) {
+        // Bow (vanilla + modded bows including EnumAction.bow & Tinkers' Construct bows) - check before tool
+        if (com.gtnhvr.gameplay.tasks.VRTaskBow.isBowItem(stack) || name.contains("bow") || unloc.contains("bow")) {
             return VRItemCategory.BOW;
         }
 
@@ -600,6 +623,189 @@ public final class VRHandRenderer {
         }
     }
 
+    /**
+     * Computes the room-space pose of the Thaumometer when held (supports both 1-hand and 2-hand grip).
+     * Local -Z of the returned rotation points perpendicular through the glass into the world.
+     */
+    private static boolean computeThaumometerPose(Vector3f handPos, Quaternionf handRot, boolean isRight,
+                                                  com.gtnhvr.settings.ItemHandOffset offset,
+                                                  Vector3f outPos, Quaternionf outRot) {
+        VRControllerHandler handler = VRControllerHandler.getInstance();
+        float mirror = isRight ? 1.0F : -1.0F;
+        if (handler.isLeftHandTracked() && handler.isRightHandTracked()) {
+            Vector3f lPos = handler.getLeftHandPos();
+            Vector3f rPos = handler.getRightHandPos();
+            if (lPos != null && rPos != null) {
+                outPos.set(lPos).add(rPos).mul(0.5F);
+                Vector3f right = new Vector3f(rPos).sub(lPos);
+                if (right.lengthSquared() > 1e-5F) {
+                    right.normalize();
+                    Quaternionf lRot = handler.getLeftHandRot();
+                    Quaternionf rRot = handler.getRightHandRot();
+                    Vector3f handsFwd = new Vector3f();
+                    if (lRot != null && rRot != null) {
+                        Vector3f lf = lRot.transform(new Vector3f(0.0F, 0.0F, -1.0F), new Vector3f());
+                        Vector3f rf = rRot.transform(new Vector3f(0.0F, 0.0F, -1.0F), new Vector3f());
+                        handsFwd.set(lf).add(rf);
+                    } else {
+                        handRot.transform(new Vector3f(0.0F, 0.0F, -1.0F), handsFwd);
+                    }
+                    if (handsFwd.lengthSquared() < 1e-5F) {
+                        handsFwd.set(0.0F, 0.0F, -1.0F);
+                    } else {
+                        handsFwd.normalize();
+                    }
+                    // right (+X) x handsFwd (-Z) = up (+Y), tilting naturally with wrists up/down
+                    Vector3f up = new Vector3f(right).cross(handsFwd);
+                    if (up.lengthSquared() < 1e-5F) {
+                        up.set(0.0F, 1.0F, 0.0F);
+                    } else {
+                        up.normalize();
+                    }
+                    // up (+Y) x right (+X) = -Z (forward into world, perpendicular to glass)
+                    Vector3f fwd = new Vector3f(up).cross(right).normalize();
+                    org.joml.Matrix4f mat = new org.joml.Matrix4f().set(
+                            right.x, right.y, right.z, 0.0F,
+                            up.x, up.y, up.z, 0.0F,
+                            -fwd.x, -fwd.y, -fwd.z, 0.0F,
+                            0.0F, 0.0F, 0.0F, 1.0F
+                    );
+                    outRot.setFromUnnormalized(mat);
+                    if (offset != null) {
+                        outRot.rotateY((float) Math.toRadians(mirror * offset.yaw));
+                        outRot.rotateX((float) Math.toRadians(offset.pitch));
+                        outRot.rotateZ((float) Math.toRadians(mirror * offset.roll));
+                    }
+                    return true;
+                }
+            }
+        }
+
+        // Single-handed Thaumometer pose: upright in front of fist, glass facing player (+Z), scan normal (-Z)
+        Vector3f localOffset = new Vector3f(
+                mirror * (0.015F + (offset != null ? offset.posX : 0.0F)),
+                0.065F + (offset != null ? offset.posY : 0.0F),
+                -0.080F + (offset != null ? offset.posZ : 0.0F)
+        );
+        handRot.transform(localOffset);
+        outPos.set(handPos).add(localOffset);
+        outRot.set(handRot);
+        if (offset != null) {
+            outRot.rotateY((float) Math.toRadians(mirror * offset.yaw));
+            outRot.rotateX((float) Math.toRadians(offset.pitch));
+            outRot.rotateZ((float) Math.toRadians(mirror * offset.roll));
+        }
+        return false;
+    }
+
+    public static boolean getActiveThaumometerPose(Minecraft mc, Vector3f outPos, Quaternionf outRot, float[] outScale) {
+        if (mc == null || mc.thePlayer == null) return false;
+        boolean rightIsThaumo = isThaumometer(mc.thePlayer.getHeldItem());
+        boolean leftIsThaumo = !rightIsThaumo && isThaumometer(VRHotbarSelector.getInstance().getOffhandItemStack(mc));
+        if (!rightIsThaumo && !leftIsThaumo) return false;
+
+        VRControllerHandler handler = VRControllerHandler.getInstance();
+        boolean isRight = rightIsThaumo;
+        if (isRight && !handler.isRightHandTracked()) return false;
+        if (!isRight && !handler.isLeftHandTracked()) return false;
+
+        Vector3f handPos = isRight ? handler.getRightHandPos() : handler.getLeftHandPos();
+        Quaternionf handRot = isRight ? handler.getRightHandRot() : handler.getLeftHandRot();
+        if (handPos == null || handRot == null) return false;
+
+        com.gtnhvr.settings.ItemHandOffset offset = VRClientSettings.getHandOffset(
+                com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.OffsetCategory.TOOLS, isRight);
+        boolean twoHanded = computeThaumometerPose(handPos, handRot, isRight, offset, outPos, outRot);
+        if (outScale != null && outScale.length > 0) {
+            outScale[0] = (twoHanded ? 0.48F : 0.36F) * Math.max(0.1F, offset.scale);
+        }
+        return true;
+    }
+
+    public static void applyQuaternionRotationPublic(Quaternionf rot) {
+        applyQuaternionRotation(rot);
+    }
+
+    /**
+     * Returns the Minecraft world-space direction perpendicular to the held Thaumometer glass
+     * (from the player's side through the purple lens into the world), or null if not holding one.
+     */
+    public static Vector3f getThaumometerScanDirWorld(Minecraft mc) {
+        if (mc == null || mc.thePlayer == null || mc.currentScreen != null) return null;
+        ItemStack main = mc.thePlayer.getHeldItem();
+        boolean rightIsThaumo = isThaumometer(main);
+        boolean leftIsThaumo = !rightIsThaumo && isThaumometer(VRHotbarSelector.getInstance().getOffhandItemStack(mc));
+        if (!rightIsThaumo && !leftIsThaumo) return null;
+
+        VRControllerHandler handler = VRControllerHandler.getInstance();
+        boolean isRight = rightIsThaumo;
+        if (isRight && !handler.isRightHandTracked()) return null;
+        if (!isRight && !handler.isLeftHandTracked()) return null;
+
+        Vector3f handPos = isRight ? handler.getRightHandPos() : handler.getLeftHandPos();
+        Quaternionf handRot = isRight ? handler.getRightHandRot() : handler.getLeftHandRot();
+        if (handPos == null || handRot == null) return null;
+
+        com.gtnhvr.settings.ItemHandOffset offset = VRClientSettings.getHandOffset(
+                com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.OffsetCategory.TOOLS, isRight);
+        Vector3f dummyPos = new Vector3f();
+        Quaternionf thaumoRot = new Quaternionf();
+        computeThaumometerPose(handPos, handRot, isRight, offset, dummyPos, thaumoRot);
+
+        Vector3f roomDir = thaumoRot.transform(new Vector3f(0.0F, 0.0F, -1.0F), new Vector3f());
+        return com.gtnhvr.HeadPoseController.roomDirToWorldDir(roomDir);
+    }
+
+    /**
+     * Renders a physical bowstring from the bow's upper/lower limb tips to the string-pulling hand,
+     * plus a 3D nocked arrow shaft extending from the string hand along the aim direction.
+     */
+    private static void renderPhysicalBowStringAndArrow(Vector3f bowPos, Quaternionf bowRot, boolean bowIsRight,
+                                                        com.gtnhvr.gameplay.tasks.VRTaskBow bowTask) {
+        VRControllerHandler handler = VRControllerHandler.getInstance();
+        Vector3f stringPos = bowIsRight ? handler.getLeftHandPos() : handler.getRightHandPos();
+        if (stringPos == null) return;
+
+        Vector3f topTip = bowRot.transform(new Vector3f(0.0F, 0.28F, 0.03F), new Vector3f()).add(bowPos);
+        Vector3f botTip = bowRot.transform(new Vector3f(0.0F, -0.28F, 0.03F), new Vector3f()).add(bowPos);
+        Vector3f aimDir = bowTask.getAimRoomDir();
+        Vector3f arrowTip = new Vector3f(stringPos).add(new Vector3f(aimDir).mul(0.58F));
+        Vector3f arrowTail = new Vector3f(stringPos);
+
+        GLStateManager.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_LINE_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        GLStateManager.glDisable(GL11.GL_TEXTURE_2D);
+        GLStateManager.glDisable(GL11.GL_LIGHTING);
+
+        // 1. Stretched bowstring (V-shape from both limb tips to string hand)
+        GLStateManager.glLineWidth(2.5F);
+        GLStateManager.glColor4f(0.90F, 0.88F, 0.82F, 0.95F);
+        GLStateManager.glBegin(GL11.GL_LINE_STRIP);
+        GLStateManager.glVertex3f(topTip.x, topTip.y, topTip.z);
+        GLStateManager.glVertex3f(stringPos.x, stringPos.y, stringPos.z);
+        GLStateManager.glVertex3f(botTip.x, botTip.y, botTip.z);
+        GLStateManager.glEnd();
+
+        // 2. Nocked arrow shaft + flint arrowhead
+        GLStateManager.glLineWidth(4.0F);
+        GLStateManager.glColor4f(0.55F, 0.38F, 0.20F, 1.0F);
+        GLStateManager.glBegin(GL11.GL_LINES);
+        GLStateManager.glVertex3f(arrowTail.x, arrowTail.y, arrowTail.z);
+        GLStateManager.glVertex3f(arrowTip.x, arrowTip.y, arrowTip.z);
+        GLStateManager.glEnd();
+
+        // Arrowhead marker at tip
+        Vector3f headBase = new Vector3f(arrowTip).sub(new Vector3f(aimDir).mul(0.06F));
+        GLStateManager.glLineWidth(6.0F);
+        GLStateManager.glColor4f(0.75F, 0.78F, 0.82F, 1.0F);
+        GLStateManager.glBegin(GL11.GL_LINES);
+        GLStateManager.glVertex3f(headBase.x, headBase.y, headBase.z);
+        GLStateManager.glVertex3f(arrowTip.x, arrowTip.y, arrowTip.z);
+        GLStateManager.glEnd();
+
+        GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        GLStateManager.glPopAttrib();
+    }
+
     private static void renderHeldItem(Vector3f pos, Quaternionf rot, boolean isRight, Minecraft mc) {
         if (mc == null) return;
         ItemStack preview = com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.getActivePreviewItem();
@@ -614,71 +820,23 @@ public final class VRHandRenderer {
 
         if (heldItem == null || heldItem.getItem() == null) return;
 
-        // Visor's notched bow state renders the string hand/arm without its held item.
-        // Avoid showing a second miniature item (usually the arrow) inside the drawn bow.
+        // VisorEssentials HandRenderState.WORLD_HAND_NO_ITEM: hide offhand item while bow is notched/drawing.
         com.gtnhvr.gameplay.tasks.VRTaskBow bowTask = com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance();
-        if (preview == null && bowTask.isDrawing() && isRight != bowTask.isBowInMainHand()) {
+        if (preview == null && bowTask.isNotched() && bowTask.isBowHeld(mc) && isRight != bowTask.isBowInMainHand()) {
             return;
         }
 
-        boolean isThaumo = isThaumometer(heldItem);
-        Vector3f renderPos = pos;
-        Quaternionf renderRot = rot;
-        boolean twoHandedThaumo = false;
-        if (isThaumo) {
+        // Two-handed Thaumometer occupies both hands; suppress the other hand's item so it doesn't poke through the glass.
+        if (preview == null && mc.thePlayer != null) {
             VRControllerHandler handler = VRControllerHandler.getInstance();
             if (handler.isLeftHandTracked() && handler.isRightHandTracked()) {
-                Vector3f lPos = handler.getLeftHandPos();
-                Vector3f rPos = handler.getRightHandPos();
-                if (lPos != null && rPos != null && lPos.distance(rPos) < 0.48F) {
-                    twoHandedThaumo = true;
-                    renderPos = new Vector3f(lPos).add(rPos).mul(0.5F);
-                    Vector3f handRight = new Vector3f(rPos).sub(lPos);
-                    if (handRight.lengthSquared() > 1e-5F) {
-                        handRight.normalize();
-                        Vector3f avgFwd = rot.transform(new Vector3f(0.0F, 0.0F, -1.0F), new Vector3f());
-                        Vector3f upVec = new Vector3f(avgFwd).cross(handRight);
-                        if (upVec.lengthSquared() < 1e-5F) {
-                            upVec.set(0.0F, 1.0F, 0.0F);
-                        } else {
-                            upVec.normalize();
-                        }
-                        Vector3f fwd = new Vector3f(handRight).cross(upVec).normalize();
-                        org.joml.Matrix4f twoHandMat = new org.joml.Matrix4f().set(
-                                handRight.x, handRight.y, handRight.z, 0.0F,
-                                upVec.x, upVec.y, upVec.z, 0.0F,
-                                -fwd.x, -fwd.y, -fwd.z, 0.0F,
-                                0.0F, 0.0F, 0.0F, 1.0F
-                        );
-                        renderRot = new Quaternionf().setFromUnnormalized(twoHandMat);
-                    }
+                boolean mainIsThaumo = isThaumometer(mc.thePlayer.getHeldItem());
+                boolean offIsThaumo = isThaumometer(VRHotbarSelector.getInstance().getOffhandItemStack(mc));
+                if ((mainIsThaumo && !isRight) || (!mainIsThaumo && offIsThaumo && isRight)) {
+                    return;
                 }
             }
         }
-
-        GLStateManager.glPushMatrix();
-        GLStateManager.glTranslatef(renderPos.x, renderPos.y, renderPos.z);
-        applyQuaternionRotation(renderRot);
-
-        float handX = isRight ? 0.015F : -0.015F;
-        float handCant = isRight ? -5.0F : 5.0F; // natural inward wrist tilt
-
-        GLStateManager.glEnable(GL11.GL_BLEND);
-        GLStateManager.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GLStateManager.glEnable(GL11.GL_ALPHA_TEST);
-        GLStateManager.glAlphaFunc(GL11.GL_GREATER, 0.1F);
-        GLStateManager.glDisable(GL11.GL_CULL_FACE);
-        GLStateManager.glEnable(GL11.GL_DEPTH_TEST);
-        GLStateManager.glDepthFunc(GL11.GL_LEQUAL);
-        GLStateManager.glDepthMask(true);
-        GLStateManager.glEnable(GL12.GL_RESCALE_NORMAL);
-        RenderHelper.enableStandardItemLighting();
-
-        int brightness = (mc.thePlayer != null) ? mc.thePlayer.getBrightnessForRender(1.0F) : 0xF000F0;
-        int lightX = brightness % 65536;
-        int lightY = brightness / 65536;
-        GLStateManager.glMultiTexCoord2f(OpenGlHelper.lightmapTexUnit, (float) lightX, (float) lightY);
-        GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
         VRItemCategory category = getItemCategory(heldItem);
         com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.OffsetCategory offsetCat =
@@ -692,121 +850,98 @@ public final class VRHandRenderer {
                     case CONSUMABLE, GENERIC -> com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.OffsetCategory.ITEMS;
                 };
         com.gtnhvr.settings.ItemHandOffset offset = VRClientSettings.getHandOffset(offsetCat, isRight);
+        float mirror = isRight ? 1.0F : -1.0F;
+        boolean isThaumo = isThaumometer(heldItem);
+
+        GLStateManager.glPushMatrix();
 
         try {
+            GLStateManager.glEnable(GL11.GL_BLEND);
+            GLStateManager.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GLStateManager.glEnable(GL11.GL_ALPHA_TEST);
+            GLStateManager.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+            GLStateManager.glDisable(GL11.GL_CULL_FACE);
+            GLStateManager.glEnable(GL11.GL_DEPTH_TEST);
+            GLStateManager.glDepthFunc(GL11.GL_LEQUAL);
+            GLStateManager.glDepthMask(true);
+            GLStateManager.glEnable(GL12.GL_RESCALE_NORMAL);
+            RenderHelper.enableStandardItemLighting();
+
+            int brightness = (mc.thePlayer != null) ? mc.thePlayer.getBrightnessForRender(1.0F) : 0xF000F0;
+            int lightX = brightness % 65536;
+            int lightY = brightness / 65536;
+            GLStateManager.glMultiTexCoord2f(OpenGlHelper.lightmapTexUnit, (float) lightX, (float) lightY);
+            GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+
             if (isThaumo) {
-                if (twoHandedThaumo) {
-                    float twoHandScale = 0.34F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
-                    GLStateManager.glScalef(twoHandScale, twoHandScale, twoHandScale);
-                    GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F);
-                } else {
-                    GLStateManager.glTranslatef(handX + offset.posX, 0.045F + offset.posY, -0.140F + offset.posZ);
-                    GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                    if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                    if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                    if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                    float thaumoScale = 0.26F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
-                    GLStateManager.glScalef(thaumoScale, thaumoScale, thaumoScale);
-                    GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F);
-                    GLStateManager.glRotatef(30.0F, 1.0F, 0.0F, 0.0F);
+                Vector3f tPos = new Vector3f();
+                Quaternionf tRot = new Quaternionf();
+                boolean twoHanded = computeThaumometerPose(pos, rot, isRight, offset, tPos, tRot);
+
+                // In two-handed mode, render once from whichever hand holds the Thaumometer
+                if (twoHanded && preview == null && mc.thePlayer != null) {
+                    boolean mainIsThaumo = isThaumometer(mc.thePlayer.getHeldItem());
+                    if ((mainIsThaumo && !isRight) || (!mainIsThaumo && isRight)) {
+                        return;
+                    }
                 }
+
+                GLStateManager.glTranslatef(tPos.x, tPos.y, tPos.z);
+                applyQuaternionRotation(tRot);
+                float thaumoScale = (twoHanded ? 0.48F : 0.36F) * Math.max(0.1F, offset.scale);
+                GLStateManager.glScalef(thaumoScale, thaumoScale, thaumoScale);
+                // scanner.obj has glass normal along +Y; +90° around X puts glass facing +Z (player)
+                GLStateManager.glRotatef(90.0F, 1.0F, 0.0F, 0.0F);
+
+                net.minecraftforge.client.IItemRenderer customRenderer =
+                        net.minecraftforge.client.MinecraftForgeClient.getItemRenderer(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.ENTITY);
+                if (customRenderer != null) {
+                    mc.getTextureManager().bindTexture(mc.getTextureManager().getResourceLocation(heldItem.getItemSpriteNumber()));
+                    RenderBlocks rb = RenderBlocks.getInstance();
+                    if (rb == null && mc.theWorld != null) {
+                        rb = new RenderBlocks(mc.theWorld);
+                    }
+                    customRenderer.renderItem(net.minecraftforge.client.IItemRenderer.ItemRenderType.ENTITY, heldItem, rb, mc.thePlayer);
+                }
+                return;
+            }
+
+            // 1. Controller Root Space
+            boolean drawingThisBow = (category == VRItemCategory.BOW && preview == null
+                    && bowTask.isDrawing() && bowTask.isBowInMainHand() == isRight);
+            if (drawingThisBow) {
+                float gunAngle = VRControllerHandler.getInstance().getControllerGunAngle(isRight);
+                Quaternionf bowWorldRot = new Quaternionf(rot)
+                        .rotateZ((float) Math.toRadians(mirror * (-10.0F + offset.roll)))
+                        .rotateY((float) Math.toRadians(mirror * offset.yaw))
+                        .rotateX((float) Math.toRadians(gunAngle - 67.0F + offset.pitch));
+                Vector3f bowAnchorPos = new Vector3f(mirror * (0.06F + offset.posX), offset.posY, -0.08F + offset.posZ);
+                rot.transform(bowAnchorPos).add(pos);
+                renderPhysicalBowStringAndArrow(bowAnchorPos, bowWorldRot, isRight, bowTask);
+            }
+
+            GLStateManager.glTranslatef(pos.x, pos.y, pos.z);
+            applyQuaternionRotation(rot);
+
+            // 2. Symmetric Hand Grip Anchor + User Calibration Offset (always centered at grip (0,0,0))
+            if (category == VRItemCategory.BOW) {
+                // VisorEssentials BowItemPose: gunAngle - 67 deg pitch, -10 deg inward roll
+                float gunAngle = VRControllerHandler.getInstance().getControllerGunAngle(isRight);
+                GLStateManager.glTranslatef(mirror * (0.06F + offset.posX), offset.posY, -0.08F + offset.posZ);
+                GLStateManager.glRotatef(mirror * (-10.0F + offset.roll), 0.0F, 0.0F, 1.0F);
+                if (offset.yaw != 0.0F) GLStateManager.glRotatef(mirror * offset.yaw, 0.0F, 1.0F, 0.0F);
+                GLStateManager.glRotatef(gunAngle - 67.0F + offset.pitch, 1.0F, 0.0F, 0.0F);
             } else {
-                switch (category) {
-                    case BLOCK_3D: {
-                        GLStateManager.glTranslatef(handX + offset.posX, 0.025F + offset.posY, -0.090F + offset.posZ);
-                        GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                        GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F); // center 1x1x1 unit cube
-                        break;
-                    }
-                    case SWORD: {
-                        GLStateManager.glTranslatef(handX + offset.posX, 0.015F + offset.posY, -0.015F + offset.posZ);
-                        GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                        GLStateManager.glTranslatef(0.177F, -0.621F, -1.164F);
-                        GLStateManager.glRotatef(37.2F, 0.0F, 1.0F, 0.0F);
-                        GLStateManager.glRotatef(-25.4F, 1.0F, 0.0F, 0.0F);
-                        break;
-                    }
-                    case TOOL:
-                    case TINKER: {
-                        GLStateManager.glTranslatef(handX + offset.posX, 0.015F + offset.posY, -0.015F + offset.posZ);
-                        GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                        GLStateManager.glTranslatef(0.250F, -0.754F, -1.068F);
-                        GLStateManager.glRotatef(37.2F, 0.0F, 1.0F, 0.0F);
-                        GLStateManager.glRotatef(-35.4F, 1.0F, 0.0F, 0.0F);
-                        break;
-                    }
-                    case BOW: {
-                        // VisorEssentials BowItemPose: translate the bow out from the grip,
-                        // cant it by hand side, and rotate it using the controller's live
-                        // aim-to-grip "gun angle" rather than a fixed upright model transform.
-                        float handDir = isRight ? 1.0F : -1.0F;
-                        float gunAngle = VRControllerHandler.getInstance().getControllerGunAngle(isRight);
-                        GLStateManager.glTranslatef(handDir * 0.10F + offset.posX,
-                                offset.posY, -0.10F + offset.posZ);
-                        GLStateManager.glRotatef(handDir * -10.0F + offset.roll, 0.0F, 0.0F, 1.0F);
-                        if (offset.yaw != 0.0F) {
-                            GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                        }
-                        GLStateManager.glRotatef(gunAngle - 67.0F + offset.pitch, 1.0F, 0.0F, 0.0F);
-
-                        // Keep the Visor pose but scale the Minecraft 1.7.10 item model to a
-                        // hand-sized bow. Pull the rendered model slightly toward the player
-                        // as the physical string is drawn, rather than leaving a static vanilla bow.
-                        float bowTension = bowTask.isBowInMainHand() == isRight
-                                ? bowTask.getTension() : 0.0F;
-                        GLStateManager.glTranslatef(0.0F, 0.0F, 0.06F * bowTension);
-                        float bowScale = 0.18F * Math.max(0.0F, offset.scale / 0.28F);
-                        GLStateManager.glScalef(bowScale, bowScale, bowScale);
-                        break;
-                    }
-                    case TORCH: {
-                        GLStateManager.glTranslatef(handX + offset.posX, 0.020F + offset.posY, -0.055F + offset.posZ);
-                        GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                        GLStateManager.glTranslatef(-0.646F, 1.163F, 0.0F);
-                        GLStateManager.glRotatef(110.0F, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glRotatef(50.0F, 0.0F, 1.0F, 0.0F);
-                        GLStateManager.glRotatef(-180.0F, 1.0F, 0.0F, 0.0F);
-                        break;
-                    }
-                    case CONSUMABLE:
-                    case GENERIC:
-                    default: {
-                        GLStateManager.glTranslatef(handX + offset.posX, 0.025F + offset.posY, -0.055F + offset.posZ);
-                        GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                        GLStateManager.glTranslatef(0.485F, -0.141F, 0.416F);
-                        GLStateManager.glRotatef(50.0F, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glRotatef(-65.0F, 1.0F, 0.0F, 0.0F);
-                        break;
-                    }
-                }
+                GLStateManager.glTranslatef(mirror * (0.012F + offset.posX), 0.010F + offset.posY, offset.posZ);
+                GLStateManager.glRotatef(mirror * -5.0F, 0.0F, 0.0F, 1.0F);
+                if (offset.yaw != 0.0F) GLStateManager.glRotatef(mirror * offset.yaw, 0.0F, 1.0F, 0.0F);
+                if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
+                if (offset.roll != 0.0F) GLStateManager.glRotatef(mirror * offset.roll, 0.0F, 0.0F, 1.0F);
             }
 
-            // 1. Forge IItemRenderer (TConstruct tools, modded 3D items, GregTech tools)
+            // 3. Determine renderer path (always prefer EQUIPPED over EQUIPPED_FIRST_PERSON to avoid flat-screen hacks)
             net.minecraftforge.client.IItemRenderer customRenderer =
-                    net.minecraftforge.client.MinecraftForgeClient.getItemRenderer(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED_FIRST_PERSON);
-            if (customRenderer == null) {
-                customRenderer = net.minecraftforge.client.MinecraftForgeClient.getItemRenderer(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED);
-            }
+                    net.minecraftforge.client.MinecraftForgeClient.getItemRenderer(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED);
 
             if (customRenderer != null) {
                 mc.getTextureManager().bindTexture(mc.getTextureManager().getResourceLocation(heldItem.getItemSpriteNumber()));
@@ -814,36 +949,136 @@ public final class VRHandRenderer {
                 if (rb == null && mc.theWorld != null) {
                     rb = new RenderBlocks(mc.theWorld);
                 }
-                // For Thaumometer, force EQUIPPED so Thaumcraft does NOT draw vanilla first-person arm
-                net.minecraftforge.client.IItemRenderer.ItemRenderType renderType =
-                        isThaumo ? net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED
-                                 : (customRenderer.handleRenderType(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED_FIRST_PERSON)
-                                        ? net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED_FIRST_PERSON
-                                        : net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED);
 
-                if (customRenderer.shouldUseRenderHelper(renderType, heldItem, net.minecraftforge.client.IItemRenderer.ItemRendererHelper.EQUIPPED_BLOCK)) {
-                    GLStateManager.glPushMatrix();
+                boolean isEquippedBlock = customRenderer.shouldUseRenderHelper(
+                        net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED,
+                        heldItem,
+                        net.minecraftforge.client.IItemRenderer.ItemRendererHelper.EQUIPPED_BLOCK);
+
+                if (isEquippedBlock) {
+                    float s = 0.22F * Math.max(0.1F, offset.scale);
+                    GLStateManager.glTranslatef(0.0F, 0.035F, -0.080F);
+                    GLStateManager.glScalef(s, s, s);
                     GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F);
-                    customRenderer.renderItem(renderType, heldItem, rb, mc.thePlayer);
-                    GLStateManager.glPopMatrix();
+                    customRenderer.renderItem(net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED, heldItem, rb, mc.thePlayer);
                 } else {
-                    customRenderer.renderItem(renderType, heldItem, rb, mc.thePlayer);
-                }
-                if (isThaumo) {
-                    com.gtnhvr.gui.ar.VRThaumcraftRenderer.getInstance().renderOnThaumometerGlass();
-                }
-            } else {
-                // 2. Multi-pass rendering with color tinting (Vanilla items, GTNH tools, potions, colored items)
-                if (RenderManager.instance != null && RenderManager.instance.itemRenderer != null) {
-                    int passes = heldItem.getItem().getRenderPasses(heldItem.getItemDamage());
-                    for (int pass = 0; pass < passes; ++pass) {
-                        int color = heldItem.getItem().getColorFromItemStack(heldItem, pass);
-                        float cr = (float) (color >> 16 & 255) / 255.0F;
-                        float cg = (float) (color >> 8 & 255) / 255.0F;
-                        float cb = (float) (color & 255) / 255.0F;
-                        GLStateManager.glColor4f(cr, cg, cb, 1.0F);
-                        gtnhvr$renderHeldStackWithBowTension(mc, heldItem, pass);
+                    VRItemAutoAnalyzer.AnalyzedPose analyzed = VRItemAutoAnalyzer.getOrAnalyze3D(mc, heldItem, customRenderer, rb, category);
+                    VRItemAutoAnalyzer.GripStance stance = VRItemAutoAnalyzer.getEffectiveStance(heldItem, category);
+                    float targetMeters = switch (stance) {
+                        case SWING -> (category == VRItemCategory.TINKER) ? 0.38F : (category == VRItemCategory.SWORD ? 0.56F : 0.44F);
+                        case THRUST -> (category == VRItemCategory.BOW) ? 0.55F : 0.42F;
+                        case UPRIGHT -> 0.34F;
+                        case BLOCK -> 0.22F;
+                        case PALM -> 0.18F;
+                    };
+                    float normScale = Math.max(0.10F, Math.min(1.40F, targetMeters / analyzed.span));
+                    float s = normScale * Math.max(0.1F, offset.scale);
+
+                    if (stance == VRItemAutoAnalyzer.GripStance.PALM) {
+                        GLStateManager.glTranslatef(0.0F, 0.020F, -0.050F);
                     }
+                    GLStateManager.glScalef(s, s, s);
+
+                    if (stance == VRItemAutoAnalyzer.GripStance.SWING) {
+                        GLStateManager.glRotatef(-35.0F, 1.0F, 0.0F, 0.0F);
+                    } else if (stance == VRItemAutoAnalyzer.GripStance.THRUST && category != VRItemCategory.BOW) {
+                        GLStateManager.glRotatef(-72.0F, 1.0F, 0.0F, 0.0F);
+                    }
+
+                    if (stance == VRItemAutoAnalyzer.GripStance.PALM) {
+                        GLStateManager.glRotatef(90.0F, 0.0F, 1.0F, 0.0F);
+                        GLStateManager.glRotatef(20.0F, 1.0F, 0.0F, 0.0F);
+                        GLStateManager.glTranslatef(-analyzed.pivotX, -analyzed.pivotY, -analyzed.pivotZ);
+                    } else if (category == VRItemCategory.BOW) {
+                        // Align bow limbs vertically (+Y/-Y) with belly facing forward (-Z)
+                        GLStateManager.glRotatef(-90.0F, 0.0F, 1.0F, 0.0F);
+                        if (isTinkersTool(heldItem)) {
+                            GLStateManager.glRotatef(45.0F, 0.0F, 0.0F, 1.0F);
+                            GLStateManager.glTranslatef(0.22F, -0.47F, 0.03125F);
+                        } else {
+                            GLStateManager.glRotatef(90.0F - analyzed.xyAngleDeg, 0.0F, 0.0F, 1.0F);
+                            GLStateManager.glTranslatef(-analyzed.pivotX, -analyzed.pivotY, -analyzed.pivotZ);
+                        }
+                    } else {
+                        // Align model elongation axis to +Y and put flat face in YZ plane (+X -> -Z forward so axe blades face away from player)
+                        GLStateManager.glRotatef(90.0F, 0.0F, 1.0F, 0.0F);
+                        if (Math.abs(90.0F - analyzed.zyAngleDeg) > 15.0F) {
+                            GLStateManager.glRotatef(analyzed.zyAngleDeg - 90.0F, 1.0F, 0.0F, 0.0F);
+                        }
+                        GLStateManager.glRotatef(90.0F - analyzed.xyAngleDeg, 0.0F, 0.0F, 1.0F);
+                        GLStateManager.glTranslatef(-analyzed.pivotX, -analyzed.pivotY, -analyzed.pivotZ);
+                    }
+                    customRenderer.renderItem(net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED, heldItem, rb, mc.thePlayer);
+                }
+            } else if (RenderManager.instance != null && RenderManager.instance.itemRenderer != null) {
+                Item item = heldItem.getItem();
+                Block block = (heldItem.getItemSpriteNumber() == 0 && item instanceof ItemBlock)
+                        ? Block.getBlockFromItem(item) : null;
+                boolean isBlock3d = (block != null && RenderBlocks.renderItemIn3d(block.getRenderType()));
+
+                if (isBlock3d) {
+                    // RenderBlocks.renderBlockAsItem renders centered at (0, 0, 0) in [-0.5..+0.5]^3
+                    float s = 0.22F * Math.max(0.1F, offset.scale);
+                    GLStateManager.glTranslatef(0.0F, 0.035F, -0.080F);
+                    GLStateManager.glScalef(s, s, s);
+                } else {
+                    // Auto-analyzed 2D sprite bounds, elongation axis, and grip pivot
+                    VRItemAutoAnalyzer.AnalyzedPose analyzed = VRItemAutoAnalyzer.getOrAnalyze2D(mc, heldItem, category);
+                    VRItemAutoAnalyzer.GripStance stance = VRItemAutoAnalyzer.getEffectiveStance(heldItem, category);
+                    float targetMeters = switch (stance) {
+                        case SWING -> (category == VRItemCategory.SWORD) ? 0.62F : 0.52F;
+                        case THRUST -> (category == VRItemCategory.BOW) ? 0.55F : 0.48F;
+                        case UPRIGHT -> 0.34F;
+                        case BLOCK -> 0.22F;
+                        case PALM -> 0.16F;
+                    };
+                    float normScale = Math.max(0.10F, Math.min(1.40F, targetMeters / analyzed.span));
+                    float s = normScale * Math.max(0.1F, offset.scale);
+
+                    if (stance == VRItemAutoAnalyzer.GripStance.PALM) {
+                        GLStateManager.glTranslatef(0.0F, 0.020F, -0.050F);
+                    }
+                    GLStateManager.glScalef(s, s, s);
+
+                    if (category == VRItemCategory.BOW) {
+                        // Vanilla 2D bow: wood grip at (0.28, 0.72), limbs along +45° -> Ry(-90) * Rz(+45) puts limbs vertical and belly facing -Z
+                        GLStateManager.glRotatef(-90.0F, 0.0F, 1.0F, 0.0F);
+                        GLStateManager.glRotatef(45.0F, 0.0F, 0.0F, 1.0F);
+                        GLStateManager.glTranslatef(-0.28F, -0.72F, 0.03125F);
+                    } else {
+                        if (stance == VRItemAutoAnalyzer.GripStance.SWING) {
+                            GLStateManager.glRotatef(-35.0F, 1.0F, 0.0F, 0.0F);
+                        } else if (stance == VRItemAutoAnalyzer.GripStance.THRUST) {
+                            GLStateManager.glRotatef(-72.0F, 1.0F, 0.0F, 0.0F);
+                        }
+
+                        GLStateManager.glRotatef(90.0F, 0.0F, 1.0F, 0.0F);
+                        if (stance == VRItemAutoAnalyzer.GripStance.PALM) {
+                            GLStateManager.glRotatef(20.0F, 1.0F, 0.0F, 0.0F);
+                        } else {
+                            GLStateManager.glRotatef(90.0F - analyzed.xyAngleDeg, 0.0F, 0.0F, 1.0F);
+                        }
+                        GLStateManager.glTranslatef(-analyzed.pivotX, -analyzed.pivotY, -analyzed.pivotZ);
+                    }
+
+                    // Exact inverse of ItemRenderer.renderItem() 2D transform:
+                    // T(0.9375, 0.0625, 0) * Rz(25) * Ry(-50) * S(1/1.5) * T(0, 0.3, 0)
+                    GLStateManager.glTranslatef(0.9375F, 0.0625F, 0.0F);
+                    GLStateManager.glRotatef(25.0F, 0.0F, 0.0F, 1.0F);
+                    GLStateManager.glRotatef(-50.0F, 0.0F, 1.0F, 0.0F);
+                    float invVanilla = 1.0F / 1.5F;
+                    GLStateManager.glScalef(invVanilla, invVanilla, invVanilla);
+                    GLStateManager.glTranslatef(0.0F, 0.3F, 0.0F);
+                }
+
+                int passes = heldItem.getItem().getRenderPasses(heldItem.getItemDamage());
+                for (int pass = 0; pass < passes; ++pass) {
+                    int color = heldItem.getItem().getColorFromItemStack(heldItem, pass);
+                    float cr = (float) (color >> 16 & 255) / 255.0F;
+                    float cg = (float) (color >> 8 & 255) / 255.0F;
+                    float cb = (float) (color & 255) / 255.0F;
+                    GLStateManager.glColor4f(cr, cg, cb, 1.0F);
+                    gtnhvr$renderHeldStackWithBowTension(mc, heldItem, pass);
                 }
             }
         } catch (Throwable ignored) {}

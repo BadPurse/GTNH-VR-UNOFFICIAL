@@ -521,6 +521,9 @@ public final class OpenXRRuntime {
                 GLStateManager.glLoadMatrix(mv);
             }
 
+            // Keep multiplayer VR overlay focus indicator synced even while a GUI screen is open
+            com.gtnhvr.gui.VROverlayFocusVisualizer.update(mc);
+
             boolean inGameGui = (mc.currentScreen != null);
             if (!inGameGui) {
                 // 1. Hands (solid player skin arms + held items)
@@ -529,9 +532,13 @@ public final class OpenXRRuntime {
                 // 2. 3D Crosshair ('+' from Visor) in World Camera Space (zero offset)
                 com.gtnhvr.gui.VRHandRenderer.renderCrosshair(mc, eyeIndex, partialTicks);
 
-                // 2.5 Parabolic Teleport Arc & Physical Bow Trajectory Arc
+                // 2.5 Parabolic Teleport Arc, Physical Bow Trajectory Arc & 64m Bow Aim Crosshair
                 com.gtnhvr.gameplay.tasks.VRTaskTeleport.getInstance().renderTeleportArc();
                 com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance().renderTrajectoryArc();
+                com.gtnhvr.gui.BowAimCrosshairRenderer.render(mc, eyeIndex, partialTicks);
+
+                // 2.55 Multiplayer VR overlay focus indicator above other players
+                com.gtnhvr.gui.VROverlayFocusVisualizer.render(mc, eyeIndex, partialTicks);
 
                 // 2.6 Mob Spawn Overlay (F7-style light level crosses in world space)
                 com.gtnhvr.gui.VRMobSpawnOverlay.getInstance().render(partialTicks, eyeIndex);

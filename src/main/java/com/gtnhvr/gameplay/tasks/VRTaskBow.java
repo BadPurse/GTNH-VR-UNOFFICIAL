@@ -5,6 +5,8 @@ import com.gtnhvr.settings.VRClientSettings;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import net.minecraft.client.Minecraft;
+import net.minecraft.item.EnumAction;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemBow;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.event.entity.player.ArrowLooseEvent;
@@ -32,12 +34,19 @@ public class VRTaskBow {
     private static final float FULL_CHARGE_TICKS = 20.0F;
     /** Time after the release during which the shot still uses the VR draw data. */
     private static final long RELEASE_WINDOW_MS = 1500L;
-    private static final long AIM_HOLD_MS = 250L;
+    private static final long AIM_HOLD_MS = 1000L;
+
+    private static final float MIN_DRAW_SHOOT_TENSION = 0.10F;
+    private static final long NOTCH_DEBOUNCE_MS = 250L;
+    private static final double AIM_CROSSHAIR_MAX_DIST = 64.0D;
 
     private volatile boolean drawing = false;
+    private volatile boolean notched = false;
+    private long holdBowTimeMs = 0L;
     /** true when the bow is held by the main/right controller, false for the offhand/left controller. */
     private volatile boolean bowInMainHand = true;
     private volatile float tension = 0.0F;
+    private float grabStartDistance = MIN_PULL;
     private volatile long releasedAtMs = 0L;
     private final Vector3f aimRoomDir = new Vector3f(0.0F, 0.0F, -1.0F);
     private long lastHapticMs = 0L;
@@ -51,9 +60,22 @@ public class VRTaskBow {
         return INSTANCE;
     }
 
+    public static boolean isBowItem(ItemStack stack) {
+        if (stack == null || stack.getItem() == null) return false;
+        Item item = stack.getItem();
+        if (item instanceof ItemBow) return true;
+        if (stack.getItemUseAction() == EnumAction.bow) return true;
+        String cls = item.getClass().getName().toLowerCase();
+        String unloc = (item.getUnlocalizedName() != null) ? item.getUnlocalizedName().toLowerCase() : "";
+        boolean hasBowWord = (cls.contains("bow") && !cls.contains("bowl") && !cls.contains("elbow") && !cls.contains("rainbow"))
+                || (unloc.contains("bow") && !unloc.contains("bowl") && !unloc.contains("elbow") && !unloc.contains("rainbow"));
+        return hasBowWord;
+    }
+
     /** True when a physical two-handed bow can be controlled by the tracked controllers. */
     public boolean isBowHeld(Minecraft mc) {
-        if (!VRClientSettings.worldTwoHanded || mc == null || mc.thePlayer == null || mc.currentScreen != null) {
+        if (!VRClientSettings.worldTwoHanded || !com.gtnhvr.server.GTNHVRServerConfig.serverAllowsBetterBow
+                || mc == null || mc.thePlayer == null || mc.currentScreen != null) {
             return false;
         }
         VRControllerHandler handler = VRControllerHandler.getInstance();
@@ -62,17 +84,21 @@ public class VRTaskBow {
         }
 
         ItemStack main = mc.thePlayer.getHeldItem();
-        if (main != null && main.getItem() instanceof ItemBow) {
+        if (isBowItem(main)) {
             bowInMainHand = true;
             return true;
         }
 
         ItemStack offhand = com.gtnhvr.gui.VRHotbarSelector.getInstance().getOffhandItemStack(mc);
-        if (offhand != null && offhand.getItem() instanceof ItemBow) {
+        if (isBowItem(offhand)) {
             bowInMainHand = false;
             return true;
         }
         return false;
+    }
+
+    public Vector3f getAimRoomDir() {
+        return new Vector3f(aimRoomDir);
     }
 
     public boolean isBowInMainHand() {
@@ -81,6 +107,10 @@ public class VRTaskBow {
 
     public boolean isDrawing() {
         return drawing;
+    }
+
+    public boolean isNotched() {
+        return notched || drawing;
     }
 
     public float getTension() {
@@ -118,27 +148,42 @@ public class VRTaskBow {
         // hand controls the string trigger and sets the aim direction.
         Vector3f bowPos = bowInMainHand ? handler.getRightHandPos() : handler.getLeftHandPos();
         Vector3f stringPos = bowInMainHand ? handler.getLeftHandPos() : handler.getRightHandPos();
+        org.joml.Quaternionf bowRot = bowInMainHand ? handler.getRightHandRot() : handler.getLeftHandRot();
+
+        // VisorEssentials BowItemTask: check distance to the center of the bow arc, not raw controller origin
+        Vector3f bowCenterOffset = bowRot.transform(new Vector3f(0.0F, 0.14F, 0.0F), new Vector3f());
+        Vector3f bowCenter = new Vector3f(bowPos).add(bowCenterOffset);
+        float distanceToCenter = stringPos.distance(bowCenter);
         float distance = bowPos.distance(stringPos);
         float stringTrigger = bowInMainHand ? handler.getLeftTriggerValue() : handler.getRightTriggerValue();
 
+        long nowCheck = System.currentTimeMillis();
+        if (distanceToCenter <= GRAB_DISTANCE) {
+            notched = true;
+            holdBowTimeMs = nowCheck;
+        } else if (!drawing && (nowCheck - holdBowTimeMs) > NOTCH_DEBOUNCE_MS) {
+            notched = false;
+        }
+
         if (!drawing) {
-            if (stringTrigger > TRIGGER_GRAB && distance < GRAB_DISTANCE) {
+            if (stringTrigger > TRIGGER_GRAB && notched) {
                 drawing = true;
+                grabStartDistance = distance;
                 tension = 0.0F;
                 handler.triggerHaptic(bowInMainHand, 10_000_000L, 0.60F, 0);
             }
             return;
         }
 
-        // Match Visor's BowAimCrosshairRenderer: the bow controller's aim pose defines
-        // the arrow direction. Hand spacing controls draw strength, not the shot's bearing.
+        // VisorEssentials BowAimCrosshairRenderer: the bow controller's forward direction defines
+        // the aim so the bow model, crosshair, and arrow always align 1:1; hand distance controls tension.
         org.joml.Quaternionf bowAimRotation = bowInMainHand
                 ? handler.getRightHandRot() : handler.getLeftHandRot();
         Vector3f aim = bowAimRotation.transform(new Vector3f(0.0F, 0.0F, -1.0F));
         if (aim.lengthSquared() > 1.0E-6F) {
             aimRoomDir.set(aim).normalize();
         }
-        tension = Math.max(0.0F, Math.min(1.0F, (distance - MIN_PULL) / (FULL_PULL - MIN_PULL)));
+        tension = Math.max(0.0F, Math.min(1.0F, (distance - grabStartDistance) / 0.40F));
 
         // Haptic feedback in the hand that holds the bow, matching Visor's two-hand pose.
         long now = System.currentTimeMillis();
@@ -222,20 +267,64 @@ public class VRTaskBow {
         }
 
         if (stringTrigger < TRIGGER_RELEASE) {
-            finishDraw();
-            handler.triggerHaptic(bowInMainHand, 15_000_000L, 0.70F, 0);
+            if (tension >= MIN_DRAW_SHOOT_TENSION) {
+                finishDraw();
+                handler.triggerHaptic(bowInMainHand, 15_000_000L, 0.70F, 0);
+            } else {
+                cancelDraw();
+            }
+        }
+    }
+
+    private void cancelDraw() {
+        drawing = false;
+        notched = false;
+        tension = 0.0F;
+        trajectoryPoints.clear();
+        hitPointRoom = null;
+        com.gtnhvr.network.GTNHVRNetwork.sendBowDrawCancel();
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.thePlayer != null) {
+            net.minecraft.client.settings.KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), false);
+            mc.thePlayer.clearItemInUse();
         }
     }
 
     private void finishDraw() {
+        float releaseTension = tension;
         drawing = false;
+        notched = false;
         releasedAtMs = System.currentTimeMillis();
         trajectoryPoints.clear();
         hitPointRoom = null;
+
+        com.gtnhvr.network.GTNHVRNetwork.sendBowTension(releaseTension);
+
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc != null && mc.thePlayer != null) {
+            Vector3f aim = getAimDirectionWorld(VRControllerHandler.getInstance());
+            if (aim != null && aim.lengthSquared() > 1.0E-6F) {
+                aim.normalize();
+                float aimYaw = (float) Math.toDegrees(Math.atan2(-aim.x, aim.z));
+                float aimPitch = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, aim.y))));
+                mc.thePlayer.rotationYaw = aimYaw;
+                mc.thePlayer.rotationPitch = aimPitch;
+                if (mc.thePlayer.sendQueue != null) {
+                    mc.thePlayer.sendQueue.addToSendQueue(
+                            new net.minecraft.network.play.client.C03PacketPlayer.C05PacketPlayerLook(
+                                    aimYaw, aimPitch, mc.thePlayer.onGround));
+                }
+            }
+            if (mc.playerController != null && mc.thePlayer.isUsingItem()) {
+                net.minecraft.client.settings.KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), false);
+                mc.playerController.onStoppedUsingItem(mc.thePlayer);
+            }
+        }
     }
 
     public void clear() {
         drawing = false;
+        notched = false;
         tension = 0.0F;
         releasedAtMs = 0L;
         trajectoryPoints.clear();
@@ -306,5 +395,11 @@ public class VRTaskBow {
             return;
         }
         event.charge = Math.round(tension * FULL_CHARGE_TICKS);
+        Vector3f aim = getAimDirectionWorld(VRControllerHandler.getInstance());
+        if (aim != null && aim.lengthSquared() > 1.0E-6F) {
+            aim.normalize();
+            event.entityPlayer.rotationYaw = (float) Math.toDegrees(Math.atan2(-aim.x, aim.z));
+            event.entityPlayer.rotationPitch = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, aim.y))));
+        }
     }
 }

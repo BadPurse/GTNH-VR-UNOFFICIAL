@@ -11,6 +11,9 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
@@ -37,18 +40,20 @@ public final class VRThaumcraftRenderer {
         public final String tag;
         public final int amount;
         public final int color;
+        public final ResourceLocation image;
 
-        public AspectEntry(String tag, int amount, int color) {
+        public AspectEntry(String tag, int amount, int color, ResourceLocation image) {
             this.tag = tag;
             this.amount = amount;
             this.color = color;
+            this.image = image;
         }
     }
 
     private final VRArPanelRenderer panel = new VRArPanelRenderer();
-
     private boolean hasActiveData = false;
     private float scanProgress = 0.0F;
+    private String targetName = "";
     private final List<AspectEntry> aspects = new ArrayList<>();
 
     private static boolean reflectionInit = false;
@@ -60,6 +65,7 @@ public final class VRThaumcraftRenderer {
     private static Method mAspectListGetAmount;
     private static Method mAspectGetTag;
     private static Method mAspectGetColor;
+    private static Method mAspectGetImage;
 
     private VRThaumcraftRenderer() {}
 
@@ -88,6 +94,7 @@ public final class VRThaumcraftRenderer {
             mAspectListGetAmount = clsAspectList.getMethod("getAmount", clsAspect);
             mAspectGetTag = clsAspect.getMethod("getTag");
             mAspectGetColor = clsAspect.getMethod("getColor");
+            mAspectGetImage = clsAspect.getMethod("getImage");
         } catch (Throwable ignored) {}
     }
 
@@ -116,7 +123,8 @@ public final class VRThaumcraftRenderer {
             return;
         }
 
-        boolean holdingThaumo = isThaumometerStack(mc.thePlayer.getHeldItem());
+        boolean holdingThaumo = isThaumometerStack(mc.thePlayer.getHeldItem())
+                || isThaumometerStack(com.gtnhvr.gui.VRHotbarSelector.getInstance().getOffhandItemStack(mc));
         if (!holdingThaumo) {
             hasActiveData = false;
             return;
@@ -132,30 +140,43 @@ public final class VRThaumcraftRenderer {
         }
 
         aspects.clear();
-        VRTargetInspector.TargetHit hit = VRTargetInspector.inspect(mc, partialTicks);
-        if (hit != null && hit.isBlock()) {
-            if (hit.tileEntity != null) {
-                extractAspectsFromList(getContainerAspects(hit.tileEntity));
+        targetName = "";
+
+        // Raycast perpendicular to the Thaumometer glass (not controller crosshair)
+        MovingObjectPosition mop = null;
+        Vector3f scanDir = com.gtnhvr.gui.VRHandRenderer.getThaumometerScanDirWorld(mc);
+        if (scanDir != null) {
+            double eyeX = mc.thePlayer.posX;
+            double eyeY = mc.thePlayer.posY + (double) mc.thePlayer.getEyeHeight();
+            double eyeZ = mc.thePlayer.posZ;
+            Vec3 start = Vec3.createVectorHelper(eyeX, eyeY, eyeZ);
+            Vec3 end = Vec3.createVectorHelper(eyeX + scanDir.x * 6.0D, eyeY + scanDir.y * 6.0D, eyeZ + scanDir.z * 6.0D);
+            mop = mc.theWorld.rayTraceBlocks(start, end);
+        }
+
+        if (mop != null && mop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+            TileEntity te = mc.theWorld.getTileEntity(mop.blockX, mop.blockY, mop.blockZ);
+            if (te != null) {
+                extractAspectsFromList(getContainerAspects(te));
             }
-            if (aspects.isEmpty() && mGetObjectAspects != null) {
-                net.minecraft.block.Block blk = mc.theWorld.getBlock(hit.blockX, hit.blockY, hit.blockZ);
-                if (blk != null) {
-                    int meta = mc.theWorld.getBlockMetadata(hit.blockX, hit.blockY, hit.blockZ);
-                    try {
-                        Object list = mGetObjectAspects.invoke(null, new ItemStack(blk, 1, meta));
+            net.minecraft.block.Block blk = mc.theWorld.getBlock(mop.blockX, mop.blockY, mop.blockZ);
+            if (blk != null) {
+                int meta = mc.theWorld.getBlockMetadata(mop.blockX, mop.blockY, mop.blockZ);
+                try {
+                    ItemStack blkStack = new ItemStack(blk, 1, meta);
+                    targetName = blkStack.getDisplayName();
+                    if (aspects.isEmpty() && mGetObjectAspects != null) {
+                        Object list = mGetObjectAspects.invoke(null, blkStack);
                         extractAspectsFromList(list);
-                    } catch (Throwable ignored) {}
-                }
+                    }
+                } catch (Throwable ignored) {}
             }
         }
 
-        if (aspects.isEmpty() && scanProgress <= 0.01F) {
-            hasActiveData = false;
-            return;
+        hasActiveData = !aspects.isEmpty() || !targetName.isEmpty();
+        if (hasActiveData) {
+            renderToFbo(mc);
         }
-
-        hasActiveData = true;
-        renderToFbo(mc);
     }
 
     private Object getContainerAspects(TileEntity te) {
@@ -184,7 +205,8 @@ public final class VRThaumcraftRenderer {
                     if (amt <= 0) continue;
                     String tag = String.valueOf(mAspectGetTag.invoke(asp));
                     int color = (Integer) mAspectGetColor.invoke(asp);
-                    aspects.add(new AspectEntry(tag, amt, color));
+                    ResourceLocation image = (mAspectGetImage != null) ? (ResourceLocation) mAspectGetImage.invoke(asp) : null;
+                    aspects.add(new AspectEntry(tag, amt, color, image));
                 }
             }
         } catch (Throwable ignored) {}
@@ -197,53 +219,92 @@ public final class VRThaumcraftRenderer {
         try {
             FontRenderer fr = mc.fontRenderer;
 
-            // Compact aspect badges rendered directly onto the purple glass (transparent background)
-            int cols = 3;
-            int cellW = 38;
-            int cellH = 28;
-            int startX = 8;
-            int startY = 10;
-
-            int maxShow = Math.min(aspects.size(), 6);
-            for (int i = 0; i < maxShow; i++) {
-                AspectEntry entry = aspects.get(i);
-                int col = i % cols;
-                int row = i / cols;
-                int cx = startX + col * cellW;
-                int cy = startY + row * cellH;
-
-                int badgeColor = 0xDD000000 | (entry.color & 0x00FFFFFF);
-                Gui.drawRect(cx + 6, cy, cx + 26, cy + 16, badgeColor);
-                String shortTag = entry.tag.length() > 3 ? entry.tag.substring(0, 3).toUpperCase() : entry.tag.toUpperCase();
-                fr.drawStringWithShadow(shortTag, cx + 8, cy + 4, 0xFFFFFFFF);
-
-                String amtStr = String.valueOf(entry.amount);
-                fr.drawStringWithShadow(amtStr, cx + 16 - fr.getStringWidth(amtStr) / 2, cy + 18, 0xFFEEDDFF);
+            // 1. Target name at top (2x larger, crisp, transparent background)
+            if (targetName != null && !targetName.isEmpty()) {
+                GLStateManager.glPushMatrix();
+                GLStateManager.glTranslatef(GUI_W * 0.5F, 6.0F, 0.0F);
+                GLStateManager.glScalef(1.5F, 1.5F, 1.0F);
+                int w = fr.getStringWidth(targetName);
+                fr.drawStringWithShadow(targetName, -w / 2, 0, 0xFFFFFFFF);
+                GLStateManager.glPopMatrix();
             }
 
-            if (scanProgress > 0.01F) {
-                int barW = GUI_W - 24;
-                int barX = 12;
-                int barY = GUI_H - 14;
-                Gui.drawRect(barX, barY, barX + barW, barY + 6, 0xAA220A38);
-                Gui.drawRect(barX, barY, barX + Math.round(barW * scanProgress), barY + 6, 0xFFD980FF);
+            // 2. Native Thaumcraft aspect icons + counts (2x larger)
+            int maxShow = Math.min(aspects.size(), 4);
+            if (maxShow > 0) {
+                int iconSize = 26;
+                int spacing = 30;
+                int startX = (GUI_W - (maxShow - 1) * spacing) / 2;
+                int cy = 44;
+                Tessellator tess = Tessellator.instance;
+
+                for (int i = 0; i < maxShow; i++) {
+                    AspectEntry entry = aspects.get(i);
+                    int cx = startX + i * spacing;
+
+                    if (entry.image != null) {
+                        mc.getTextureManager().bindTexture(entry.image);
+                        GLStateManager.glEnable(GL11.GL_TEXTURE_2D);
+                        float r = ((entry.color >> 16) & 0xFF) / 255.0F;
+                        float g = ((entry.color >> 8) & 0xFF) / 255.0F;
+                        float b = (entry.color & 0xFF) / 255.0F;
+                        GLStateManager.glColor4f(r, g, b, 1.0F);
+
+                        int hs = iconSize / 2;
+                        tess.startDrawingQuads();
+                        tess.addVertexWithUV(cx - hs, cy - hs, 0.0D, 0.0D, 0.0D);
+                        tess.addVertexWithUV(cx - hs, cy + hs, 0.0D, 0.0D, 1.0D);
+                        tess.addVertexWithUV(cx + hs, cy + hs, 0.0D, 1.0D, 1.0D);
+                        tess.addVertexWithUV(cx + hs, cy - hs, 0.0D, 1.0D, 0.0D);
+                        tess.draw();
+                    }
+
+                    GLStateManager.glPushMatrix();
+                    GLStateManager.glTranslatef(cx, cy + 16.0F, 0.0F);
+                    GLStateManager.glScalef(1.5F, 1.5F, 1.0F);
+                    String amtStr = String.valueOf(entry.amount);
+                    fr.drawStringWithShadow(amtStr, -fr.getStringWidth(amtStr) / 2, 0, 0xFFFFFFFF);
+                    GLStateManager.glPopMatrix();
+                }
             }
         } finally {
+            GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             panel.endCapture(mc);
         }
     }
 
-    /**
-     * Renders the captured aspect badges directly inside the purple glass frame of the Thaumometer
-     * in its local model space (called from {@link com.gtnhvr.gui.VRHandRenderer}).
-     */
     public void renderOnThaumometerGlass() {
+        // Rendered in renderWorld() via stereo-safe FBO quad so both eyes always match.
+    }
+
+    public void renderWorld(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
         if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arThaumcraft) return;
-        if (!hasActiveData || panel.getTextureId() == 0) return;
+        if (!hasActiveData || panel.getTextureId() == 0 || mc == null || mc.thePlayer == null) return;
+
+        Vector3f tPos = new Vector3f();
+        Quaternionf tRot = new Quaternionf();
+        float[] outScale = new float[1];
+        if (!com.gtnhvr.gui.VRHandRenderer.getActiveThaumometerPose(mc, tPos, tRot, outScale)) {
+            return;
+        }
 
         GLStateManager.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
         GLStateManager.glPushMatrix();
+        java.nio.FloatBuffer proj = OpenXRRuntime.getEyeProjectionBuffer(eyeIndex, 0.05F, 100.0F);
+        if (proj != null) GLStateManager.glLoadMatrix(proj);
+
+        GLStateManager.glMatrixMode(GL11.GL_MODELVIEW);
+        GLStateManager.glPushMatrix();
+        java.nio.FloatBuffer mv = OpenXRRuntime.getMenuModelViewBuffer(eyeIndex);
+        if (mv != null) GLStateManager.glLoadMatrix(mv);
         try {
+            GLStateManager.glTranslatef(tPos.x, tPos.y, tPos.z);
+            com.gtnhvr.gui.VRHandRenderer.applyQuaternionRotationPublic(tRot);
+            float glassOffset = 0.045F * outScale[0];
+            float hw = 0.14F * outScale[0] * 2.0F;
+            float hh = 0.105F * outScale[0] * 2.0F;
+
             GLStateManager.glDisable(GL11.GL_LIGHTING);
             GLStateManager.glDisable(GL11.GL_CULL_FACE);
             GLStateManager.glEnable(GL11.GL_TEXTURE_2D);
@@ -251,29 +312,25 @@ public final class VRThaumcraftRenderer {
             GLStateManager.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GLStateManager.glDisable(GL11.GL_DEPTH_TEST);
             GLStateManager.glDepthMask(false);
-
             GLStateManager.glBindTexture(GL11.GL_TEXTURE_2D, panel.getTextureId());
-            GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 0.95F);
+            GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-            // Positioned at the center of scanner.obj's purple glass lens (0.5, 0.5, 0.5)
-            float hw = 0.34F;
-            float hh = 0.26F;
             Tessellator tess = Tessellator.instance;
             tess.startDrawingQuads();
-            tess.addVertexWithUV(0.5D - hw, 0.5D - hh, 0.53D, 0.0D, 0.0D);
-            tess.addVertexWithUV(0.5D + hw, 0.5D - hh, 0.53D, 1.0D, 0.0D);
-            tess.addVertexWithUV(0.5D + hw, 0.5D + hh, 0.53D, 1.0D, 1.0D);
-            tess.addVertexWithUV(0.5D - hw, 0.5D + hh, 0.53D, 0.0D, 1.0D);
+            tess.addVertexWithUV(-hw, -hh, glassOffset, 0.0D, 0.0D);
+            tess.addVertexWithUV( hw, -hh, glassOffset, 1.0D, 0.0D);
+            tess.addVertexWithUV( hw,  hh, glassOffset, 1.0D, 1.0D);
+            tess.addVertexWithUV(-hw,  hh, glassOffset, 0.0D, 1.0D);
             tess.draw();
         } finally {
             GLStateManager.glDepthMask(true);
+            GLStateManager.glMatrixMode(GL11.GL_MODELVIEW);
             GLStateManager.glPopMatrix();
+            GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
+            GLStateManager.glPopMatrix();
+            GLStateManager.glMatrixMode(GL11.GL_MODELVIEW);
             GLStateManager.glPopAttrib();
         }
-    }
-
-    public void renderWorld(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
-        // Native Thaumcraft 6-DoF world rendering handles Aura Nodes & Goggles of Revealing tags
     }
 
     public void renderVisor(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {

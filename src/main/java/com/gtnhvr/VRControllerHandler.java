@@ -1416,13 +1416,38 @@ public final class VRControllerHandler {
         boolean rightAUse = rightPrimaryValue && VRClientSettings.controllerRightAKeyCode <= 0;
         boolean mappedUseItemState = isMappedControllerKeyHeld(mc.gameSettings.keyBindUseItem.getKeyCode());
         boolean bowHeldForUse = bowTask.isBowHeld(mc);
+        if (bowHeldForUse && (bowTask.isDrawing() || bowTask.hasRecentLaunchAim()) && mc.thePlayer != null) {
+            Vector3f aim = bowTask.getAimDirectionWorld(this);
+            if (aim != null && aim.lengthSquared() > 1.0E-6F) {
+                aim.normalize();
+                float aimYaw = (float) Math.toDegrees(Math.atan2(-aim.x, aim.z));
+                float aimPitch = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, aim.y))));
+                mc.thePlayer.rotationYaw = aimYaw;
+                mc.thePlayer.rotationPitch = aimPitch;
+                if (mc.thePlayer.sendQueue != null) {
+                    mc.thePlayer.sendQueue.addToSendQueue(
+                            new net.minecraft.network.play.client.C03PacketPlayer.C05PacketPlayerLook(
+                                    aimYaw, aimPitch, mc.thePlayer.onGround));
+                }
+            }
+        }
+        boolean mainThaumo = mc.thePlayer != null && com.gtnhvr.gui.VRHandRenderer.isThaumometer(mc.thePlayer.getHeldItem());
+        boolean offThaumo = mc.thePlayer != null && !mainThaumo
+                && com.gtnhvr.gui.VRHandRenderer.isThaumometer(com.gtnhvr.gui.VRHotbarSelector.getInstance().getOffhandItemStack(mc));
+        boolean thaumoScanInput = (mainThaumo || offThaumo) && rightTriggerValue > 0.35F
+                && VRClientSettings.controllerRightTriggerKeyCode <= 0;
         boolean useItemState = bowHeldForUse
                 ? bowTask.isDrawing()
-                : (isLeftTriggerUse || rightAUse || roomConsume || mappedUseItemState) && !hotbar.isSelectorActive()
+                : (isLeftTriggerUse || rightAUse || roomConsume || mappedUseItemState || thaumoScanInput)
+                && !hotbar.isSelectorActive()
                 && !com.gtnhvr.gui.VRWristInventory.getInstance().isActive();
         if (useItemState) {
             if (bowHeldForUse) {
                 leftHandActive = !bowTask.isBowInMainHand();
+            } else if (offThaumo) {
+                leftHandActive = true;
+            } else if (mainThaumo) {
+                leftHandActive = false;
             } else if (isLeftTriggerUse) {
                 leftHandActive = true;
             } else if (rightPrimaryValue) {
