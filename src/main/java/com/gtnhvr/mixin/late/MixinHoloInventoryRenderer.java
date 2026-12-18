@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.lang.reflect.Field;
@@ -94,6 +95,14 @@ public abstract class MixinHoloInventoryRenderer {
         dst.clear();
         dst.put(gtnhvr$tmpArr);
         dst.rewind();
+    }
+
+    @ModifyVariable(method = "doRenderHologram", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false, require = 0)
+    private double gtnhvr$pinHologramDistanceInVR(double distance) {
+        if (OpenXRRuntime.isVRStereoActive() && VRClientSettings.arHoloInventory && VRHoloInventoryRenderer.isInStereoEyePass()) {
+            return 2.0D;
+        }
+        return distance;
     }
 
     @Inject(method = "doRenderHologram", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
