@@ -641,3 +641,7 @@ gtnhvr.bindings.right_stick_right=R Stick →
 
 visor.options.mods.mob_spawn_area=F7 Spawn Area Shading
 visor.options.mods.mob_spawn_area.tooltip=Show yellow/red shaded area under F7 spawn crosses
+
+visor.options.item_offsets.grab_hint=Grab Item: Hold Grip near item
+visor.options.item_offsets.grab_hint.tooltip=Reach to the floating upright item and press Grip to set symmetric hand pose
+visor.options.item_offsets.grab_saved=Saved! (Hold Grip to re-grab)

@@ -68,6 +68,14 @@ public class VRSettingsItemOffsets extends VROptionsSet {
     private static HandTarget currentHand = HandTarget.RIGHT;
     private static int currentPreviewIndex = 0;
 
+    // Floating grab-to-calibrate preview state in room space
+    private static final org.joml.Vector3f previewPos = new org.joml.Vector3f();
+    private static final org.joml.Quaternionf previewRot = new org.joml.Quaternionf();
+    private static boolean previewInitialized = false;
+    private static boolean leftGripWasDown = false;
+    private static boolean rightGripWasDown = false;
+    private static String grabStatusKey = "visor.options.item_offsets.grab_hint";
+
     public VRSettingsItemOffsets(VRSettingsScreen screen, VROptionsSet previousSet) {
         super(screen, previousSet);
     }
@@ -210,7 +218,110 @@ public class VRSettingsItemOffsets extends VROptionsSet {
     }
 
     private ItemHandOffset getActiveOffset() {
-        return VRClientSettings.getHandOffset(currentCategory, currentHand == HandTarget.RIGHT);
+        return VRClientSettings.getHandOffset(currentCategory, true);
+    }
+
+    public static void resetPreviewPose() {
+        previewInitialized = false;
+        grabStatusKey = "visor.options.item_offsets.grab_hint";
+    }
+
+    /**
+     * Renders the upright floating preview item in room space and handles Grip-to-grab symmetric calibration
+     * when the Item Offsets settings screen is currently open.
+     */
+    public static void renderAndTickFloatingPreview(Minecraft mc, org.joml.Vector3f hmdPos, org.joml.Quaternionf hmdRot) {
+        if (mc == null || !(mc.currentScreen instanceof VRSettingsScreen settingsScreen)) {
+            previewInitialized = false;
+            return;
+        }
+        if (!(settingsScreen.getCurrentOptionsSet() instanceof VRSettingsItemOffsets)) {
+            previewInitialized = false;
+            return;
+        }
+
+        ItemStack stack = getActivePreviewItem();
+        if (stack == null) return;
+
+        if (!previewInitialized && hmdPos != null && hmdRot != null) {
+            org.joml.Vector3f fwd = hmdRot.transform(new org.joml.Vector3f(0.0F, 0.0F, -1.0F), new org.joml.Vector3f());
+            fwd.y = 0.0F;
+            if (fwd.lengthSquared() > 1e-5F) {
+                fwd.normalize();
+            } else {
+                fwd.set(0.0F, 0.0F, -1.0F);
+            }
+            previewPos.set(hmdPos.x + fwd.x * 0.55F, hmdPos.y - 0.18F, hmdPos.z + fwd.z * 0.55F);
+            float yawRad = (float) Math.atan2(fwd.x, fwd.z);
+            previewRot.identity().rotateY(yawRad); // upright vertically, facing player
+            previewInitialized = true;
+        }
+
+        if (!previewInitialized) return;
+
+        // Poll controllers for Grip-to-grab calibration
+        com.gtnhvr.VRControllerHandler handler = com.gtnhvr.VRControllerHandler.getInstance();
+        float rGrip = handler.isRightHandTracked() ? handler.getRightGripValue() : 0.0F;
+        float lGrip = handler.isLeftHandTracked() ? handler.getLeftGripValue() : 0.0F;
+
+        boolean rDown = rGrip > 0.60F;
+        boolean lDown = lGrip > 0.60F;
+
+        if (rDown && !rightGripWasDown && handler.getRightHandPos() != null) {
+            if (handler.getRightHandPos().distance(previewPos) < 0.45F) {
+                applyGrabCalibration(false, handler.getRightHandPos(), handler.getRightHandRot());
+                handler.triggerHaptic(false, 15_000_000L, 0.70F, 0);
+            }
+        }
+        if (lDown && !leftGripWasDown && handler.getLeftHandPos() != null) {
+            if (handler.getLeftHandPos().distance(previewPos) < 0.45F) {
+                applyGrabCalibration(true, handler.getLeftHandPos(), handler.getLeftHandRot());
+                handler.triggerHaptic(true, 15_000_000L, 0.70F, 0);
+            }
+        }
+
+        rightGripWasDown = rDown;
+        leftGripWasDown = lDown;
+
+        float scale = VRClientSettings.getHandOffset(currentCategory, true).scale;
+        VRHandRenderer.renderFloatingPreviewItem(mc, stack, previewPos, previewRot, scale);
+    }
+
+    private static void applyGrabCalibration(boolean isLeftHand, org.joml.Vector3f handPos, org.joml.Quaternionf handRot) {
+        if (handPos == null || handRot == null) return;
+
+        // Compute item pose relative to the grabbing controller:
+        // relPos = inv(handRot) * (previewPos - handPos)
+        // relRot = inv(handRot) * previewRot
+        org.joml.Quaternionf invHand = new org.joml.Quaternionf(handRot).conjugate();
+        org.joml.Vector3f relPos = invHand.transform(new org.joml.Vector3f(previewPos).sub(handPos), new org.joml.Vector3f());
+        org.joml.Quaternionf relRot = new org.joml.Quaternionf(invHand).mul(previewRot);
+
+        org.joml.Vector3f eulerRad = relRot.getEulerAnglesYXZ(new org.joml.Vector3f());
+        float pitchDeg = (float) Math.toDegrees(eulerRad.x);
+        float yawDeg = (float) Math.toDegrees(eulerRad.y);
+        float rollDeg = (float) Math.toDegrees(eulerRad.z);
+
+        ItemHandOffset grabbed = VRClientSettings.getHandOffset(currentCategory, !isLeftHand);
+        grabbed.posX = relPos.x;
+        grabbed.posY = relPos.y;
+        grabbed.posZ = relPos.z;
+        grabbed.pitch = pitchDeg;
+        grabbed.yaw = yawDeg;
+        grabbed.roll = rollDeg;
+
+        // Mirror symmetrically to the opposite hand
+        ItemHandOffset mirrored = VRClientSettings.getHandOffset(currentCategory, isLeftHand);
+        mirrored.scale = grabbed.scale;
+        mirrored.posX = -relPos.x;
+        mirrored.posY = relPos.y;
+        mirrored.posZ = relPos.z;
+        mirrored.pitch = pitchDeg;
+        mirrored.yaw = -yawDeg;
+        mirrored.roll = -rollDeg;
+
+        VRClientSettings.save();
+        grabStatusKey = "visor.options.item_offsets.grab_saved";
     }
 
     @Override
@@ -226,25 +337,15 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                     int next = (currentCategory.ordinal() + 1) % cats.length;
                     currentCategory = cats[next];
                     currentPreviewIndex = 0;
+                    resetPreviewPose();
                     this.init();
                 },
                 I18n.format("visor.options.item_offsets.category.tooltip")
         ));
 
-        // Row 0 RIGHT: Hand switcher (Right / Left)
+        // Row 0 RIGHT: Preview item switcher
         widgets.add(new OptionWidget.ButtonWidget(
                 OptionWidgetPosition.RIGHT, 0,
-                () -> "§6" + I18n.format("visor.options.item_offsets.hand", currentHand.getDisplayName()),
-                () -> {
-                    currentHand = (currentHand == HandTarget.RIGHT) ? HandTarget.LEFT : HandTarget.RIGHT;
-                    this.init();
-                },
-                I18n.format("visor.options.item_offsets.hand.tooltip")
-        ));
-
-        // Row 1 LEFT: Preview item switcher
-        widgets.add(new OptionWidget.ButtonWidget(
-                OptionWidgetPosition.LEFT, 1,
                 () -> "§b" + I18n.format("visor.options.item_offsets.preview_item", getActivePreviewItemName()),
                 () -> {
                     cyclePreviewItem();
@@ -253,121 +354,52 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 I18n.format("visor.options.item_offsets.preview_item.tooltip")
         ));
 
-        // Row 1 RIGHT: Scale (0.05 to 2.00)
+        // Row 1 LEFT: Symmetric Scale slider (0.05 to 2.00)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 1,
+                OptionWidgetPosition.LEFT, 1,
                 I18n.format("visor.options.item_offsets.scale"),
                 0.05f, 2.00f, 0.01f,
                 () -> getActiveOffset().scale,
                 v -> {
-                    getActiveOffset().scale = v;
+                    VRClientSettings.getHandOffset(currentCategory, true).scale = v;
+                    VRClientSettings.getHandOffset(currentCategory, false).scale = v;
                     VRClientSettings.save();
                 },
                 v -> String.format("%.2f", v),
                 I18n.format("visor.options.item_offsets.scale.tooltip")
         ));
 
-        // Row 2 LEFT: Pos X (-0.500m to +0.500m)
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 2,
-                I18n.format("visor.options.item_offsets.pos_x"),
-                -0.500f, 0.500f, 0.005f,
-                () -> getActiveOffset().posX,
-                v -> {
-                    getActiveOffset().posX = v;
-                    VRClientSettings.save();
-                },
-                v -> String.format("%.3f m", v),
-                I18n.format("visor.options.item_offsets.pos_x.tooltip")
-        ));
-
-        // Row 2 RIGHT: Pos Y (-0.500m to +0.500m)
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 2,
-                I18n.format("visor.options.item_offsets.pos_y"),
-                -0.500f, 0.500f, 0.005f,
-                () -> getActiveOffset().posY,
-                v -> {
-                    getActiveOffset().posY = v;
-                    VRClientSettings.save();
-                },
-                v -> String.format("%.3f m", v),
-                I18n.format("visor.options.item_offsets.pos_y.tooltip")
-        ));
-
-        // Row 3 LEFT: Pos Z (-0.500m to +0.500m)
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 3,
-                I18n.format("visor.options.item_offsets.pos_z"),
-                -0.500f, 0.500f, 0.005f,
-                () -> getActiveOffset().posZ,
-                v -> {
-                    getActiveOffset().posZ = v;
-                    VRClientSettings.save();
-                },
-                v -> String.format("%.3f m", v),
-                I18n.format("visor.options.item_offsets.pos_z.tooltip")
-        ));
-
-        // Row 3 RIGHT: Pitch (-180° to +180°)
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 3,
-                I18n.format("visor.options.item_offsets.pitch"),
-                -180.0f, 180.0f, 1.0f,
-                () -> getActiveOffset().pitch,
-                v -> {
-                    getActiveOffset().pitch = v;
-                    VRClientSettings.save();
-                },
-                v -> String.format("%.0f°", v),
-                I18n.format("visor.options.item_offsets.pitch.tooltip")
-        ));
-
-        // Row 4 LEFT: Yaw (-180° to +180°)
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 4,
-                I18n.format("visor.options.item_offsets.yaw"),
-                -180.0f, 180.0f, 1.0f,
-                () -> getActiveOffset().yaw,
-                v -> {
-                    getActiveOffset().yaw = v;
-                    VRClientSettings.save();
-                },
-                v -> String.format("%.0f°", v),
-                I18n.format("visor.options.item_offsets.yaw.tooltip")
-        ));
-
-        // Row 4 RIGHT: Roll (-180° to +180°)
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 4,
-                I18n.format("visor.options.item_offsets.roll"),
-                -180.0f, 180.0f, 1.0f,
-                () -> getActiveOffset().roll,
-                v -> {
-                    getActiveOffset().roll = v;
-                    VRClientSettings.save();
-                },
-                v -> String.format("%.0f°", v),
-                I18n.format("visor.options.item_offsets.roll.tooltip")
-        ));
-
-        // Row 5 LEFT: Reset defaults for current category & hand
+        // Row 1 RIGHT: Grab-to-calibrate status / recenter floating item
         widgets.add(new OptionWidget.ButtonWidget(
-                OptionWidgetPosition.LEFT, 5,
+                OptionWidgetPosition.RIGHT, 1,
+                () -> "§a" + I18n.format(grabStatusKey),
+                () -> {
+                    resetPreviewPose();
+                    this.init();
+                },
+                I18n.format("visor.options.item_offsets.grab_hint.tooltip")
+        ));
+
+        // Row 2 LEFT: Reset defaults symmetrically for both hands
+        widgets.add(new OptionWidget.ButtonWidget(
+                OptionWidgetPosition.LEFT, 2,
                 () -> "§c" + I18n.format("visor.options.item_offsets.reset"),
                 () -> {
-                    VRClientSettings.resetHandOffset(currentCategory, currentHand == HandTarget.RIGHT);
+                    VRClientSettings.resetHandOffset(currentCategory, true);
+                    VRClientSettings.resetHandOffset(currentCategory, false);
                     VRClientSettings.save();
+                    resetPreviewPose();
                     this.init();
                 },
                 I18n.format("visor.options.item_offsets.reset.tooltip")
         ));
 
-        // Row 5 RIGHT: Done / Back
+        // Row 2 RIGHT: Done / Back
         widgets.add(new OptionWidget.ButtonWidget(
-                OptionWidgetPosition.RIGHT, 5,
+                OptionWidgetPosition.RIGHT, 2,
                 () -> "§a" + I18n.format("visor.options.item_offsets.done"),
                 () -> {
+                    previewInitialized = false;
                     VRClientSettings.save();
                     if (screen != null) {
                         screen.popOptionsSet();

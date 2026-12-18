@@ -559,3 +559,7 @@ gtnhvr.bindings.right_stick_right=Пр. стик →
 
 visor.options.mods.mob_spawn_area=Область спавна (F7)
 visor.options.mods.mob_spawn_area.tooltip=Показывать жёлтую/красную заливку под крестиками спавна F7
+
+visor.options.item_offsets.grab_hint=Хват: поднесите руку и зажмите Grip
+visor.options.item_offsets.grab_hint.tooltip=Поднесите контроллер к парящему предмету и нажмите Grip для симметричной настройки
+visor.options.item_offsets.grab_saved=Сохранено! (Grip — перехватить)
