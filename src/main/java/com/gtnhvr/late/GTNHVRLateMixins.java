@@ -30,6 +30,16 @@ public class GTNHVRLateMixins implements ILateMixinLoader {
         if (loadedMods.contains("NotEnoughItems")) {
             mixins.add("MixinNEIClientHandler");
         }
+        if (loadedMods.contains("holoinventory") || loadedMods.contains("HoloInventory")) {
+            mixins.add("MixinHoloInventoryRenderer");
+        }
+        if (loadedMods.contains("Thaumcraft")) {
+            mixins.add("MixinThaumcraftTileNodeRenderer");
+            mixins.add("MixinThaumcraftRenderEventHandler");
+        }
+        if (loadedMods.contains("appliedenergistics2")) {
+            mixins.add("MixinAE2NetworkVisualiserRender");
+        }
         return mixins;
     }
 }

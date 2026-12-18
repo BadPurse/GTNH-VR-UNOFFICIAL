@@ -513,8 +513,18 @@ public final class OpenXRRuntime {
                 // 2.6 Mob Spawn Overlay (F7-style light level crosses in world space)
                 com.gtnhvr.gui.VRMobSpawnOverlay.getInstance().render(partialTicks, eyeIndex);
 
+                // 2.7 World-space 3D AR Overlays (AT_BLOCK mode)
+                com.gtnhvr.gui.ar.VRHoloInventoryRenderer.getInstance().renderWorld(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
+                com.gtnhvr.gui.ar.VRThaumcraftRenderer.getInstance().renderWorld(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
+                com.gtnhvr.gui.ar.VRAE2NetworkRenderer.getInstance().renderWorld(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
+
                 // 3. Clear depth for HUD and Hotbar
                 GLStateManager.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+
+                // 3.5 Visor AR Overlays (HEAD_LOCKED / SMOOTH_FOLLOW mode)
+                com.gtnhvr.gui.ar.VRHoloInventoryRenderer.getInstance().renderVisor(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
+                com.gtnhvr.gui.ar.VRThaumcraftRenderer.getInstance().renderVisor(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
+                com.gtnhvr.gui.ar.VRAE2NetworkRenderer.getInstance().renderVisor(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
 
                 // 5. Floating HUD (health, hunger, armor, minimap with smooth Head-Lock)
                 boolean hasHud = (com.gtnhvr.gui.VRHudRenderer.getTextureId() > 0 && !mc.gameSettings.hideGUI);

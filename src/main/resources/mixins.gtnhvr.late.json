@@ -13,7 +13,11 @@
     "MixinIrisHandRenderer",
     "MixinReeseSodiumVideoOptionsScreen",
     "MixinIrisGuiSlot",
-    "MixinNEIClientHandler"
+    "MixinNEIClientHandler",
+    "MixinHoloInventoryRenderer",
+    "MixinThaumcraftTileNodeRenderer",
+    "MixinThaumcraftRenderEventHandler",
+    "MixinAE2NetworkVisualiserRender"
   ],
   "injectors": {
     "defaultRequire": 1
