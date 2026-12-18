@@ -54,6 +54,12 @@ public final class ClientLifecycle {
             HeadPoseController.apply();
             tickBodyHaptics(mc);
             VRHeightCalibrator.tick(mc);
+            if (mc != null && mc.currentScreen == null && (com.gtnhvr.settings.VRClientSettings.arHoloInventory || com.gtnhvr.settings.VRClientSettings.arThaumcraft)) {
+                com.gtnhvr.gui.ar.VRTargetInspector.TargetHit arHit = com.gtnhvr.gui.ar.VRTargetInspector.inspect(mc, 1.0F);
+                if (arHit != null && arHit.mop != null) {
+                    mc.objectMouseOver = arHit.mop;
+                }
+            }
             return;
         }
 

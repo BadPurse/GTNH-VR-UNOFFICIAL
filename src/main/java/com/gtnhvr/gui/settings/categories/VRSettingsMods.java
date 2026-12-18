@@ -118,5 +118,17 @@ public class VRSettingsMods extends VROptionsSet {
                 v -> String.format(Locale.ROOT, "%.2fx", v),
                 I18n.format("visor.options.mods.visor_scale.tooltip")
         ));
+
+        // Row 4: F7 Mob Spawn Shaded Area
+        widgets.add(new OptionWidget.ToggleWidget(
+                OptionWidgetPosition.LEFT, 4,
+                I18n.format("visor.options.mods.mob_spawn_area"),
+                () -> VRClientSettings.arMobSpawnArea,
+                v -> {
+                    VRClientSettings.arMobSpawnArea = v;
+                    VRClientSettings.save();
+                },
+                I18n.format("visor.options.mods.mob_spawn_area.tooltip")
+        ));
     }
 }

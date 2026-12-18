@@ -408,6 +408,10 @@ public final class OpenXRRuntime {
                 com.gtnhvr.gui.VRVirtualScreen.getInstance().updateScreenPlacement(false, hmdPos, hmdRot);
             } else {
                 com.gtnhvr.gui.VRVirtualScreen.getInstance().resetOrientation();
+                // Capture AR overlay FBOs once per frame BEFORE left/right eye passes
+                com.gtnhvr.gui.ar.VRHoloInventoryRenderer.getInstance().updateAndCapture(mc, hmdPos, hmdRot, partialTicks);
+                com.gtnhvr.gui.ar.VRThaumcraftRenderer.getInstance().updateAndCapture(mc, hmdPos, hmdRot, partialTicks);
+                com.gtnhvr.gui.ar.VRAE2NetworkRenderer.getInstance().updateAndCapture(mc, hmdPos, hmdRot, partialTicks);
             }
 
             int guiTex = com.gtnhvr.gui.VRGuiRenderer.getTextureId();

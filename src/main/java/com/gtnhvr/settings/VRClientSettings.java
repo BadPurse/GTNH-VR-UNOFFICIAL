@@ -286,6 +286,7 @@ public final class VRClientSettings {
     public static ArDisplayMode arDisplayMode = ArDisplayMode.AT_BLOCK;
     public static ArTriggerSource arTriggerSource = ArTriggerSource.GAZE_ONLY;
     public static boolean arMobSpawnF7 = false;
+    public static boolean arMobSpawnArea = true;
     public static boolean arHoloInventory = true;
     public static boolean arThaumcraft = true;
     public static boolean arAe2 = true;
@@ -506,6 +507,7 @@ public final class VRClientSettings {
             try { arTriggerSource = ArTriggerSource.valueOf(triggerSourceStr); } catch (Exception ignored) {}
 
             arMobSpawnF7 = config.getBoolean("arMobSpawnF7", "mods", arMobSpawnF7, "Enable F7 mob spawn overlay in VR");
+            arMobSpawnArea = config.getBoolean("arMobSpawnArea", "mods", arMobSpawnArea, "Show shaded spawnable area under F7 crosses");
             arHoloInventory = config.getBoolean("arHoloInventory", "mods", arHoloInventory, "Enable HoloInventory container AR overlay in VR");
             arThaumcraft = config.getBoolean("arThaumcraft", "mods", arThaumcraft, "Enable Thaumcraft Aura Node and Goggles AR overlays in VR");
             arAe2 = config.getBoolean("arAe2", "mods", arAe2, "Enable AE2 Network Visualizer AR overlays in VR");
@@ -698,6 +700,7 @@ public final class VRClientSettings {
             config.get("mods", "arDisplayMode", arDisplayMode.name()).set(arDisplayMode.name());
             config.get("mods", "arTriggerSource", arTriggerSource.name()).set(arTriggerSource.name());
             config.get("mods", "arMobSpawnF7", false).set(arMobSpawnF7);
+            config.get("mods", "arMobSpawnArea", true).set(arMobSpawnArea);
             config.get("mods", "arHoloInventory", true).set(arHoloInventory);
             config.get("mods", "arThaumcraft", true).set(arThaumcraft);
             config.get("mods", "arAe2", true).set(arAe2);
@@ -886,6 +889,7 @@ public final class VRClientSettings {
         arDisplayMode = ArDisplayMode.AT_BLOCK;
         arTriggerSource = ArTriggerSource.GAZE_ONLY;
         arMobSpawnF7 = false;
+        arMobSpawnArea = true;
         arHoloInventory = true;
         arThaumcraft = true;
         arAe2 = true;

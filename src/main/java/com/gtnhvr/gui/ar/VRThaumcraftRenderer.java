@@ -144,9 +144,19 @@ public final class VRThaumcraftRenderer {
                 : handler.getRightHandWorldPos(partialTicks);
     }
 
-    private void updateAndCapture(Minecraft mc, float partialTicks) {
-        if (mc == null || mc.theWorld == null || mc.thePlayer == null) {
+    public void updateAndCapture(Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
+        if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arThaumcraft) {
             hasActiveData = false;
+            return;
+        }
+        if (mc == null || mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) {
+            hasActiveData = false;
+            return;
+        }
+        if (VRClientSettings.arDisplayMode == ArDisplayMode.AT_BLOCK) {
+            // In AT_BLOCK mode, native Thaumcraft Goggles & Aura Node world rendering handles display
+            hasActiveData = false;
+            followState.reset();
             return;
         }
 
@@ -181,6 +191,9 @@ public final class VRThaumcraftRenderer {
 
         if (hasActiveData && currentAlpha > 0.01F) {
             renderToFbo(mc);
+            boolean smooth = (VRClientSettings.arDisplayMode == ArDisplayMode.VISOR_HUD_SMOOTH_FOLLOW);
+            float dist = Math.max(0.5F, VRClientSettings.arVisorHudDistance);
+            panel.updateVisorPose(hmdPos, hmdRot, dist, -0.14F, smooth, VRClientSettings.arVisorFollowSpeed, followState);
         }
     }
 
@@ -287,20 +300,7 @@ public final class VRThaumcraftRenderer {
     }
 
     public void renderWorld(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
-        if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arThaumcraft) {
-            return;
-        }
-        if (eyeIndex == 0) {
-            updateAndCapture(mc, partialTicks);
-        }
-        if (VRClientSettings.arDisplayMode != ArDisplayMode.AT_BLOCK || !hasActiveData || currentAlpha <= 0.01F) {
-            return;
-        }
-
-        Vector3f roomPos = VRControllerHandler.getInstance().worldToRoom(targetWorldX, targetWorldY, targetWorldZ, partialTicks);
-        float widthMeters = 0.68F * VRClientSettings.arVisorHudScale;
-        float heightMeters = widthMeters * ((float) GUI_H / (float) GUI_W);
-        panel.renderInWorld(roomPos, hmdPos, widthMeters, heightMeters, currentAlpha, true);
+        // AT_BLOCK uses native Thaumcraft 6-DoF world rendering via MixinThaumcraftRenderEventHandler / MixinThaumcraftTileNodeRenderer
     }
 
     public void renderVisor(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {

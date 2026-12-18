@@ -638,3 +638,6 @@ gtnhvr.bindings.right_stick_up=R Stick ↑
 gtnhvr.bindings.right_stick_down=R Stick ↓
 gtnhvr.bindings.right_stick_left=R Stick ←
 gtnhvr.bindings.right_stick_right=R Stick →
+
+visor.options.mods.mob_spawn_area=F7 Spawn Area Shading
+visor.options.mods.mob_spawn_area.tooltip=Show yellow/red shaded area under F7 spawn crosses

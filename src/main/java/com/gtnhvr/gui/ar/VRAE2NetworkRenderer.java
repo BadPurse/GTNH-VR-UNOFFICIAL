@@ -67,8 +67,12 @@ public final class VRAE2NetworkRenderer {
         } catch (Throwable ignored) {}
     }
 
-    private void updateAndCapture(Minecraft mc, float partialTicks) {
-        if (mc == null || mc.theWorld == null || mc.thePlayer == null) {
+    public void updateAndCapture(Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
+        if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arAe2) {
+            hasActiveData = false;
+            return;
+        }
+        if (mc == null || mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) {
             hasActiveData = false;
             return;
         }
@@ -102,6 +106,11 @@ public final class VRAE2NetworkRenderer {
 
         if (hasActiveData && currentAlpha > 0.01F) {
             renderToFbo(mc);
+            if (VRClientSettings.arDisplayMode != ArDisplayMode.AT_BLOCK) {
+                boolean smooth = (VRClientSettings.arDisplayMode == ArDisplayMode.VISOR_HUD_SMOOTH_FOLLOW);
+                float dist = Math.max(0.5F, VRClientSettings.arVisorHudDistance);
+                panel.updateVisorPose(hmdPos, hmdRot, dist, -0.28F, smooth, VRClientSettings.arVisorFollowSpeed, followState);
+            }
         }
     }
 
@@ -208,9 +217,6 @@ public final class VRAE2NetworkRenderer {
     public void renderWorld(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
         if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arAe2) {
             return;
-        }
-        if (eyeIndex == 0) {
-            updateAndCapture(mc, partialTicks);
         }
         if (VRClientSettings.arDisplayMode != ArDisplayMode.AT_BLOCK || !hasActiveData || currentAlpha <= 0.01F) {
             return;

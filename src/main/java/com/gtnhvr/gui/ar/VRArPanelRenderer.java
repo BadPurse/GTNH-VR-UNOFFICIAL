@@ -210,7 +210,45 @@ public final class VRArPanelRenderer {
     }
 
     /**
+     * Updates the smooth-follow pose once per frame (before left/right eye rendering)
+     * so both eyes always render the exact same quad pose with zero inter-eye drift.
+     */
+    public void updateVisorPose(
+            Vector3f hmdRoomPos,
+            Quaternionf hmdRoomRot,
+            float distance,
+            float verticalOffset,
+            boolean smoothFollow,
+            float followSpeed,
+            SmoothFollowState state
+    ) {
+        if (hmdRoomPos == null || hmdRoomRot == null || state == null) return;
+
+        Vector3f targetOffset = hmdRoomRot.transform(new Vector3f(0.0F, verticalOffset, -distance), new Vector3f());
+        Vector3f targetPos = new Vector3f(hmdRoomPos).add(targetOffset);
+        Quaternionf targetRot = new Quaternionf(hmdRoomRot);
+
+        if (smoothFollow) {
+            float dt = state.stepDeltaSeconds();
+            if (!state.initialized) {
+                state.currentPos.set(targetPos);
+                state.currentRot.set(targetRot);
+                state.initialized = true;
+            } else {
+                float t = 1.0F - (float) Math.exp(-Math.max(0.5F, followSpeed) * dt);
+                state.currentPos.lerp(targetPos, t);
+                state.currentRot.slerp(targetRot, t);
+            }
+        } else {
+            state.currentPos.set(targetPos);
+            state.currentRot.set(targetRot);
+            state.initialized = true;
+        }
+    }
+
+    /**
      * Renders the panel quad as a Visor HUD in front of the player's eyes (after depth clear).
+     * Both eyes read the frozen pose computed by {@link #updateVisorPose}.
      */
     public void renderOnVisor(
             Vector3f hmdRoomPos,
@@ -226,37 +264,13 @@ public final class VRArPanelRenderer {
     ) {
         if (texture == 0 || alpha <= 0.01F || hmdRoomPos == null || hmdRoomRot == null) return;
 
-        Vector3f targetOffset = hmdRoomRot.transform(new Vector3f(0.0F, verticalOffset, -distance), new Vector3f());
-        Vector3f targetPos = new Vector3f(hmdRoomPos).add(targetOffset);
-        Quaternionf targetRot = new Quaternionf(hmdRoomRot);
-
-        Vector3f finalPos;
-        Quaternionf finalRot;
-
-        if (smoothFollow && state != null) {
-            float dt = state.stepDeltaSeconds();
-            if (!state.initialized) {
-                state.currentPos.set(targetPos);
-                state.currentRot.set(targetRot);
-                state.initialized = true;
-            } else {
-                float t = 1.0F - (float) Math.exp(-Math.max(0.5F, followSpeed) * dt);
-                state.currentPos.lerp(targetPos, t);
-                state.currentRot.slerp(targetRot, t);
-            }
-            finalPos = state.currentPos;
-            finalRot = state.currentRot;
+        if (state != null && state.initialized) {
+            drawTexturedQuad(state.currentPos, state.currentRot, widthMeters, heightMeters, alpha, false);
         } else {
-            if (state != null) {
-                state.currentPos.set(targetPos);
-                state.currentRot.set(targetRot);
-                state.initialized = true;
-            }
-            finalPos = targetPos;
-            finalRot = targetRot;
+            Vector3f targetOffset = hmdRoomRot.transform(new Vector3f(0.0F, verticalOffset, -distance), new Vector3f());
+            Vector3f targetPos = new Vector3f(hmdRoomPos).add(targetOffset);
+            drawTexturedQuad(targetPos, new Quaternionf(hmdRoomRot), widthMeters, heightMeters, alpha, false);
         }
-
-        drawTexturedQuad(finalPos, finalRot, widthMeters, heightMeters, alpha, false);
     }
 
     private void drawTexturedQuad(Vector3f pos, Quaternionf rot, float widthMeters, float heightMeters, float alpha, boolean depthTest) {

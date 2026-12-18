@@ -91,8 +91,9 @@ public final class VRTargetInspector {
         if (mc == null || mc.theWorld == null || mc.thePlayer == null) return null;
         if (!OpenXRRuntime.isSessionRunning()) return null;
 
-        Vector3f origin;
-        Vector3f direction;
+        Vector3f origin = null;
+        Vector3f direction = null;
+        VRHandAimPicker.TraceResult trace = null;
 
         if (VRClientSettings.arTriggerSource == ArTriggerSource.GAZE_ONLY) {
             // Strictly Gaze Only — no fallback to controller
@@ -106,21 +107,32 @@ public final class VRTargetInspector {
             Vec3 headWorldVec = VRControllerHandler.getInstance().roomToWorld(headRoomPos, partialTicks);
             origin = new Vector3f((float) headWorldVec.xCoord, (float) headWorldVec.yCoord, (float) headWorldVec.zCoord);
             direction = HeadPoseController.getWorldGazeDirection();
-        } else {
-            // Strictly Controller Only — no fallback to gaze
-            VRControllerHandler handler = VRControllerHandler.getInstance();
-            boolean isLeft = VRClientSettings.leftHanded;
-            if (isLeft ? !handler.isLeftHandTracked() : !handler.isRightHandTracked()) {
-                return null;
+            if (direction != null) {
+                trace = VRHandAimPicker.traceRay(mc, origin, direction, reach);
             }
-            origin = isLeft ? handler.getLeftHandWorldPos(partialTicks) : handler.getRightHandWorldPos(partialTicks);
-            direction = isLeft ? handler.getLeftHandWorldDir() : handler.getRightHandWorldDir();
+        } else {
+            // Strictly Controller Only — check primary hand first, then secondary hand (no gaze fallback)
+            VRControllerHandler handler = VRControllerHandler.getInstance();
+            boolean primaryLeft = VRClientSettings.leftHanded;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                boolean useLeft = (attempt == 0) ? primaryLeft : !primaryLeft;
+                if (useLeft ? !handler.isLeftHandTracked() : !handler.isRightHandTracked()) {
+                    continue;
+                }
+                Vector3f candOrigin = useLeft ? handler.getLeftHandWorldPos(partialTicks) : handler.getRightHandWorldPos(partialTicks);
+                Vector3f candDir = useLeft ? handler.getLeftHandWorldDir() : handler.getRightHandWorldDir();
+                if (candOrigin == null || candDir == null) continue;
+                VRHandAimPicker.TraceResult candTrace = VRHandAimPicker.traceRay(mc, candOrigin, candDir, reach);
+                if (candTrace != null && candTrace.hit != null) {
+                    origin = candOrigin;
+                    direction = candDir;
+                    trace = candTrace;
+                    break;
+                }
+            }
         }
 
-        if (origin == null || direction == null) return null;
-
-        VRHandAimPicker.TraceResult trace = VRHandAimPicker.traceRay(mc, origin, direction, reach);
-        if (trace == null || trace.hit == null) return null;
+        if (origin == null || direction == null || trace == null || trace.hit == null) return null;
 
         TargetHit result = new TargetHit();
         result.mop = trace.hit;

@@ -556,3 +556,6 @@ gtnhvr.bindings.right_stick_up=Пр. стик ↑
 gtnhvr.bindings.right_stick_down=Пр. стик ↓
 gtnhvr.bindings.right_stick_left=Пр. стик ←
 gtnhvr.bindings.right_stick_right=Пр. стик →
+
+visor.options.mods.mob_spawn_area=Область спавна (F7)
+visor.options.mods.mob_spawn_area.tooltip=Показывать жёлтую/красную заливку под крестиками спавна F7

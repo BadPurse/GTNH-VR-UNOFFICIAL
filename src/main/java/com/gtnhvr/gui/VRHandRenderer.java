@@ -657,16 +657,16 @@ public final class VRHandRenderer {
         try {
             if (isThaumo) {
                 // Dedicated Thaumcraft Thaumometer handheld scanner transform:
-                // Compact scale, centered in hand, tilted towards eyes for comfortable scanning
-                GLStateManager.glTranslatef(handX + offset.posX, 0.020F + offset.posY, -0.060F + offset.posZ);
+                // Large two-handed scanner scale, centered forward and tilted toward eyes
+                GLStateManager.glTranslatef(handX + offset.posX, 0.045F + offset.posY, -0.140F + offset.posZ);
                 GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
                 if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
                 if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
                 if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                float thaumoScale = 0.08F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
+                float thaumoScale = 0.28F * (offset.scale > 0.01F ? (offset.scale / 0.20F) : 1.0F);
                 GLStateManager.glScalef(thaumoScale, thaumoScale, thaumoScale);
                 GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F); // center scanner.obj (Thaumcraft translates 0.5, 0.5, 0.5)
-                GLStateManager.glRotatef(25.0F, 1.0F, 0.0F, 0.0F); // tilt screen up towards face
+                GLStateManager.glRotatef(30.0F, 1.0F, 0.0F, 0.0F); // tilt screen up towards face
             } else {
                 switch (category) {
                     case BLOCK_3D: {

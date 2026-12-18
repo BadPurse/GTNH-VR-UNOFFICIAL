@@ -29,7 +29,7 @@ public final class VRMobSpawnOverlay {
     private static final VRMobSpawnOverlay INSTANCE = new VRMobSpawnOverlay();
 
     private boolean enabled = false;
-    private int scanRadius = 16;
+    private int scanRadius = 32;
 
     // Cached scan results to avoid re-scanning every frame
     private int[] markerX = new int[0];
@@ -88,8 +88,8 @@ public final class VRMobSpawnOverlay {
         int pz = MathHelper.floor_double(mc.thePlayer.posZ);
 
         World world = mc.theWorld;
-        int radius = Math.min(scanRadius, 24);
-        int maxMarkers = (radius * 2 + 1) * (radius * 2 + 1) * 5; // rough upper bound
+        int radius = Math.min(scanRadius, 48);
+        int maxMarkers = (radius * 2 + 1) * (radius * 2 + 1) * 9; // 9 vertical layers around player Y
         if (markerX.length < maxMarkers) {
             markerX = new int[maxMarkers];
             markerY = new int[maxMarkers];
@@ -103,8 +103,8 @@ public final class VRMobSpawnOverlay {
                 int x = px + dx;
                 int z = pz + dz;
 
-                // Check 5 layers around player Y
-                for (int dy = -2; dy <= 2 && count < maxMarkers; dy++) {
+                // Check 9 layers around player Y
+                for (int dy = -4; dy <= 4 && count < maxMarkers; dy++) {
                     int y = py + dy;
                     if (y < 1 || y > 254) continue;
 
@@ -221,6 +221,28 @@ public final class VRMobSpawnOverlay {
             // markerY is the air block above the solid support block; its Y coordinate
             // is exactly the support block's top face. The small offset avoids z-fighting.
             final double yOffset = 0.025D;
+            if (VRClientSettings.arMobSpawnArea) {
+                final double areaY = yOffset - 0.005D;
+                GLStateManager.glBegin(GL11.GL_QUADS);
+                for (int i = 0; i < markerCount; i++) {
+                    double bx = markerX[i] - camX;
+                    double by = markerY[i] - camY + areaY;
+                    double bz = markerZ[i] - camZ;
+
+                    if (markerType[i] == 1) {
+                        GLStateManager.glColor4f(1.0F, 0.9F, 0.0F, 0.18F);
+                    } else {
+                        GLStateManager.glColor4f(1.0F, 0.1F, 0.1F, 0.24F);
+                    }
+                    GLStateManager.glVertex3d(bx + 0.05D, by, bz + 0.05D);
+                    GLStateManager.glVertex3d(bx + 0.95D, by, bz + 0.05D);
+                    GLStateManager.glVertex3d(bx + 0.95D, by, bz + 0.95D);
+                    GLStateManager.glVertex3d(bx + 0.05D, by, bz + 0.95D);
+                }
+                GLStateManager.glEnd();
+            }
+
+            GLStateManager.glBegin(GL11.GL_LINES);
             for (int i = 0; i < markerCount; i++) {
                 double bx = markerX[i] - camX;
                 double by = markerY[i] - camY + yOffset;
@@ -233,13 +255,12 @@ public final class VRMobSpawnOverlay {
                     GLStateManager.glColor4f(1.0F, 0.1F, 0.1F, 0.95F);
                 }
 
-                GLStateManager.glBegin(GL11.GL_LINES);
                 GLStateManager.glVertex3d(bx + 0.2D, by, bz + 0.2D);
                 GLStateManager.glVertex3d(bx + 0.8D, by, bz + 0.8D);
                 GLStateManager.glVertex3d(bx + 0.8D, by, bz + 0.2D);
                 GLStateManager.glVertex3d(bx + 0.2D, by, bz + 0.8D);
-                GLStateManager.glEnd();
             }
+            GLStateManager.glEnd();
         } finally {
             GL11.glDisable(GL11.GL_POLYGON_OFFSET_LINE);
             GL11.glDisable(GL11.GL_LINE_SMOOTH);
