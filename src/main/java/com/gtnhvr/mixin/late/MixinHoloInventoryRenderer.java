@@ -163,8 +163,15 @@ public abstract class MixinHoloInventoryRenderer {
 
         Vector3f gaze = HeadPoseController.getWorldGazeDirection();
         if (gaze != null && RenderManager.instance != null) {
-            RenderManager.instance.playerViewY = (float) Math.toDegrees(Math.atan2(-gaze.x, gaze.z));
-            RenderManager.instance.playerViewX = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, gaze.y))));
+            float yaw = (float) Math.toDegrees(Math.atan2(-gaze.x, gaze.z));
+            float pitch = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, gaze.y))));
+            if (VRClientSettings.arDisplayMode == com.gtnhvr.gui.ar.ArDisplayMode.AT_BLOCK) {
+                RenderManager.instance.playerViewY = -yaw;
+                RenderManager.instance.playerViewX = -pitch;
+            } else {
+                RenderManager.instance.playerViewY = yaw;
+                RenderManager.instance.playerViewX = pitch;
+            }
         }
 
         if (VRClientSettings.arDisplayMode != com.gtnhvr.gui.ar.ArDisplayMode.AT_BLOCK && gaze != null && viewEntity != null) {
