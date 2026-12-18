@@ -66,6 +66,23 @@ public final class VRHoloInventoryRenderer {
         if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arHoloInventory) {
             return;
         }
+        if (VRClientSettings.arDisplayMode != ArDisplayMode.AT_BLOCK) {
+            return;
+        }
+        invokeNativeHolo(eyeIndex, mc, partialTicks);
+    }
+
+    public void renderVisor(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
+        if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arHoloInventory) {
+            return;
+        }
+        if (VRClientSettings.arDisplayMode == ArDisplayMode.AT_BLOCK) {
+            return;
+        }
+        invokeNativeHolo(eyeIndex, mc, partialTicks);
+    }
+
+    private void invokeNativeHolo(int eyeIndex, Minecraft mc, float partialTicks) {
         if (mc == null || mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) {
             return;
         }
@@ -92,9 +109,5 @@ public final class VRHoloInventoryRenderer {
             inStereoEyePass = false;
             mc.objectMouseOver = savedMop;
         }
-    }
-
-    public void renderVisor(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
-        // Native HoloInventory renders in world space above the target block/entity.
     }
 }

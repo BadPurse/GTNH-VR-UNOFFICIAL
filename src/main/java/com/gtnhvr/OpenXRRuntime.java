@@ -544,6 +544,7 @@ public final class OpenXRRuntime {
                 GLStateManager.glClear(GL11.GL_DEPTH_BUFFER_BIT);
 
                 // 3.5 Visor AR Overlays (HEAD_LOCKED / SMOOTH_FOLLOW mode)
+                com.gtnhvr.gui.ar.VRHoloInventoryRenderer.getInstance().renderVisor(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
                 com.gtnhvr.gui.ar.VRThaumcraftRenderer.getInstance().renderVisor(eyeIndex, mc, hmdPos, hmdRot, partialTicks);
 
                 // 5. Floating HUD (health, hunger, armor, minimap with smooth Head-Lock)

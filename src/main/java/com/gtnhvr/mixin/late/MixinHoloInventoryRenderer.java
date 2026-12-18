@@ -29,6 +29,15 @@ import java.nio.FloatBuffer;
 public abstract class MixinHoloInventoryRenderer {
 
     @Shadow(remap = false)
+    private double hologramX;
+
+    @Shadow(remap = false)
+    private double hologramY;
+
+    @Shadow(remap = false)
+    private double hologramZ;
+
+    @Shadow(remap = false)
     private static double renderPosX;
 
     @Shadow(remap = false)
@@ -49,6 +58,9 @@ public abstract class MixinHoloInventoryRenderer {
     private static double gtnhvr$savedRenderPosX;
     private static double gtnhvr$savedRenderPosY;
     private static double gtnhvr$savedRenderPosZ;
+    private static double gtnhvr$savedHoloX;
+    private static double gtnhvr$savedHoloY;
+    private static double gtnhvr$savedHoloZ;
     private static boolean gtnhvr$stateSaved = false;
 
     private static void gtnhvr$initActiveRenderInfo() {
@@ -114,6 +126,9 @@ public abstract class MixinHoloInventoryRenderer {
         gtnhvr$savedRenderPosX = renderPosX;
         gtnhvr$savedRenderPosY = renderPosY;
         gtnhvr$savedRenderPosZ = renderPosZ;
+        gtnhvr$savedHoloX = hologramX;
+        gtnhvr$savedHoloY = hologramY;
+        gtnhvr$savedHoloZ = hologramZ;
         if (RenderManager.instance != null) {
             gtnhvr$savedViewY = RenderManager.instance.playerViewY;
             gtnhvr$savedViewX = RenderManager.instance.playerViewX;
@@ -142,12 +157,33 @@ public abstract class MixinHoloInventoryRenderer {
             RenderManager.instance.playerViewY = (float) Math.toDegrees(Math.atan2(-gaze.x, gaze.z));
             RenderManager.instance.playerViewX = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, gaze.y))));
         }
+
+        if (VRClientSettings.arDisplayMode != com.gtnhvr.gui.ar.ArDisplayMode.AT_BLOCK && gaze != null && viewEntity != null) {
+            // Head-locked Visor mode: place HoloInventory's native hologram in front of HMD gaze
+            float dist = Math.max(0.6F, VRClientSettings.arVisorHudDistance);
+            double eyeY = renderPosY + viewEntity.getEyeHeight();
+            hologramX = renderPosX + gaze.x * dist;
+            hologramY = eyeY + gaze.y * dist;
+            hologramZ = renderPosZ + gaze.z * dist;
+        }
+    }
+
+    @Inject(method = "moveAndRotate", at = @At("RETURN"), remap = false, require = 0)
+    private void gtnhvr$applyVrScaleToHolo(double depthOffset, CallbackInfo ci) {
+        if (OpenXRRuntime.isVRStereoActive() && VRClientSettings.arHoloInventory && VRHoloInventoryRenderer.isInStereoEyePass()) {
+            float vrScale = 0.45F * VRClientSettings.arVisorHudScale;
+            org.lwjgl.opengl.GL11.glScalef(vrScale, vrScale, vrScale);
+        }
     }
 
     @Inject(method = "doRenderHologram", at = @At("RETURN"), remap = false, require = 0)
     private void gtnhvr$onDoRenderHologramReturn(CallbackInfo ci) {
         if (!gtnhvr$stateSaved) return;
         gtnhvr$stateSaved = false;
+
+        hologramX = gtnhvr$savedHoloX;
+        hologramY = gtnhvr$savedHoloY;
+        hologramZ = gtnhvr$savedHoloZ;
 
         if (gtnhvr$ariProjBuf != null) {
             gtnhvr$ariProjBuf.clear();
