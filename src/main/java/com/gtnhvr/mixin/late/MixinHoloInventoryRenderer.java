@@ -161,26 +161,38 @@ public abstract class MixinHoloInventoryRenderer {
             renderPosZ = viewEntity.prevPosZ + (viewEntity.posZ - viewEntity.prevPosZ) * (double) partialTicks;
         }
 
-        Vector3f gaze = HeadPoseController.getWorldGazeDirection();
-        if (gaze != null && RenderManager.instance != null) {
-            float yaw = (float) Math.toDegrees(Math.atan2(-gaze.x, gaze.z));
-            float pitch = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, gaze.y))));
-            if (VRClientSettings.arDisplayMode == com.gtnhvr.gui.ar.ArDisplayMode.AT_BLOCK) {
-                RenderManager.instance.playerViewY = -yaw;
-                RenderManager.instance.playerViewX = -pitch;
+        if (RenderManager.instance != null) {
+            if (VRClientSettings.arDisplayMode == com.gtnhvr.gui.ar.ArDisplayMode.AT_BLOCK && viewEntity != null) {
+                // Aim billboard toward player's eye position (not instantaneous head tilt) so looking
+                // up/down/left/right does not swing the hologram around on its -1m sphere.
+                double eyeY = renderPosY + viewEntity.getEyeHeight();
+                double dx = hologramX - renderPosX;
+                double dy = hologramY - eyeY;
+                double dz = hologramZ - renderPosZ;
+                double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (len > 1.0e-4D) {
+                    RenderManager.instance.playerViewY = (float) Math.toDegrees(Math.atan2(-dx, dz));
+                    RenderManager.instance.playerViewX = (float) -Math.toDegrees(Math.asin(Math.max(-1.0D, Math.min(1.0D, dy / len))));
+                }
             } else {
-                RenderManager.instance.playerViewY = yaw;
-                RenderManager.instance.playerViewX = pitch;
+                Vector3f gaze = HeadPoseController.getWorldGazeDirection();
+                if (gaze != null) {
+                    RenderManager.instance.playerViewY = (float) Math.toDegrees(Math.atan2(-gaze.x, gaze.z));
+                    RenderManager.instance.playerViewX = (float) -Math.toDegrees(Math.asin(Math.max(-1.0F, Math.min(1.0F, gaze.y))));
+                }
             }
         }
 
-        if (VRClientSettings.arDisplayMode != com.gtnhvr.gui.ar.ArDisplayMode.AT_BLOCK && gaze != null && viewEntity != null) {
-            // Head-locked Visor mode: place HoloInventory's native hologram in front of HMD gaze
-            float dist = Math.max(0.6F, VRClientSettings.arVisorHudDistance);
-            double eyeY = renderPosY + viewEntity.getEyeHeight();
-            hologramX = renderPosX + gaze.x * dist;
-            hologramY = eyeY + gaze.y * dist;
-            hologramZ = renderPosZ + gaze.z * dist;
+        if (VRClientSettings.arDisplayMode != com.gtnhvr.gui.ar.ArDisplayMode.AT_BLOCK && viewEntity != null) {
+            Vector3f gaze = HeadPoseController.getWorldGazeDirection();
+            if (gaze != null) {
+                // Head-locked Visor mode: place HoloInventory's native hologram in front of HMD gaze
+                float dist = Math.max(0.6F, VRClientSettings.arVisorHudDistance);
+                double eyeY = renderPosY + viewEntity.getEyeHeight();
+                hologramX = renderPosX + gaze.x * dist;
+                hologramY = eyeY + gaze.y * dist;
+                hologramZ = renderPosZ + gaze.z * dist;
+            }
         }
     }
 
