@@ -145,17 +145,19 @@ public class VRTaskBow {
         }
 
         // Match Visor's bow task: either controller may hold the bow, and the opposite
-        // hand controls the string trigger and sets the aim direction.
-        Vector3f bowPos = bowInMainHand ? handler.getRightHandPos() : handler.getLeftHandPos();
-        Vector3f stringPos = bowInMainHand ? handler.getLeftHandPos() : handler.getRightHandPos();
-        org.joml.Quaternionf bowRot = bowInMainHand ? handler.getRightHandRot() : handler.getLeftHandRot();
+        // hand controls the string trigger. Map logical bowInMainHand -> physical controller side
+        // so left-handed mode (Visor f5add3b) reads the correct hand.
+        boolean bowPhysicalRight = VRClientSettings.leftHanded ? !bowInMainHand : bowInMainHand;
+        Vector3f bowPos = bowPhysicalRight ? handler.getRightHandPos() : handler.getLeftHandPos();
+        Vector3f stringPos = bowPhysicalRight ? handler.getLeftHandPos() : handler.getRightHandPos();
+        org.joml.Quaternionf bowRot = bowPhysicalRight ? handler.getRightHandRot() : handler.getLeftHandRot();
 
         // VisorEssentials BowItemTask: check distance to the center of the bow arc, not raw controller origin
         Vector3f bowCenterOffset = bowRot.transform(new Vector3f(0.0F, 0.14F, 0.0F), new Vector3f());
         Vector3f bowCenter = new Vector3f(bowPos).add(bowCenterOffset);
         float distanceToCenter = stringPos.distance(bowCenter);
         float distance = bowPos.distance(stringPos);
-        float stringTrigger = bowInMainHand ? handler.getLeftTriggerValue() : handler.getRightTriggerValue();
+        float stringTrigger = bowPhysicalRight ? handler.getLeftTriggerValue() : handler.getRightTriggerValue();
 
         long nowCheck = System.currentTimeMillis();
         if (distanceToCenter <= GRAB_DISTANCE) {
@@ -170,14 +172,14 @@ public class VRTaskBow {
                 drawing = true;
                 grabStartDistance = distance;
                 tension = 0.0F;
-                handler.triggerHaptic(bowInMainHand, 10_000_000L, 0.60F, 0);
+                handler.triggerHaptic(bowPhysicalRight, 10_000_000L, 0.60F, 0);
             }
             return;
         }
 
         // VisorEssentials BowAimCrosshairRenderer: the bow controller's forward direction defines
         // the aim so the bow model, crosshair, and arrow always align 1:1; hand distance controls tension.
-        org.joml.Quaternionf bowAimRotation = bowInMainHand
+        org.joml.Quaternionf bowAimRotation = bowPhysicalRight
                 ? handler.getRightHandRot() : handler.getLeftHandRot();
         Vector3f aim = bowAimRotation.transform(new Vector3f(0.0F, 0.0F, -1.0F));
         if (aim.lengthSquared() > 1.0E-6F) {
@@ -189,7 +191,7 @@ public class VRTaskBow {
         long now = System.currentTimeMillis();
         if (tension > 0.05F && now - lastHapticMs > 60L) {
             lastHapticMs = now;
-            handler.triggerHaptic(!bowInMainHand, 20_000_000L, 0.15F + 0.45F * tension, 0);
+            handler.triggerHaptic(!bowPhysicalRight, 20_000_000L, 0.15F + 0.45F * tension, 0);
         }
 
         // Calculate arrow trajectory arc in Minecraft world (1:1 with Visor bow aiming).

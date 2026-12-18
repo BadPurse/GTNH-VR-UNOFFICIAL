@@ -387,19 +387,19 @@ public final class VRHandRenderer {
         mc.getTextureManager().bindTexture(skin);
         GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-        // Check if hand holds Thaumometer - if so, suppress VR arm model for clear line of sight
+        // Check if physical hand maps to main hand (Visor f5add3b leftHanded parity)
+        boolean isMainHand = isMainHand(isRight);
         ItemStack preview = com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.getActivePreviewItem();
-        ItemStack heldItem = (preview != null) ? preview : (isRight
+        ItemStack heldItem = (preview != null) ? preview : (isMainHand
                 ? (mc.thePlayer != null ? mc.thePlayer.getHeldItem() : null)
                 : VRHotbarSelector.getInstance().getOffhandItemStack(mc));
-        // Hide the arm mesh on the bow hand (VisorEssentials HandRenderState.WORLD_HAND_ITEM_ONLY)
-        boolean skipArm = (preview == null && com.gtnhvr.gameplay.tasks.VRTaskBow.isBowItem(heldItem));
+        VRItemPoseDefaults.HandRenderState handState = getHandRenderState(mc, isMainHand, heldItem, preview);
 
-        if (!skipArm) {
+        if (handState.showArm()) {
             int texH = GLStateManager.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
             boolean is64x64 = (texH >= 64);
 
-            // Draw Base 3D textured arm cuboid
+            // Always draw arm skin matching the PHYSICAL side (isRight), never swapped by leftHanded!
             drawTexturedArmBox(isRight, isSlim, is64x64, false);
 
             // Draw Outer 3D Sleeve Layer (expanded by 0.25F with alpha transparency) if 64x64
@@ -417,7 +417,9 @@ public final class VRHandRenderer {
         GLStateManager.glPopMatrix(); // Pop arm matrix
 
         // Render Held Item / Block in Hand in Controller Root Space
-        renderHeldItem(pos, rot, isRight, mc);
+        if (handState.showItem()) {
+            renderHeldItem(pos, rot, isRight, isMainHand, mc);
+        }
     }
 
     public static boolean isThaumometer(ItemStack stack) {
@@ -806,14 +808,40 @@ public final class VRHandRenderer {
         GLStateManager.glPopAttrib();
     }
 
-    private static void renderHeldItem(Vector3f pos, Quaternionf rot, boolean isRight, Minecraft mc) {
+    /**
+     * Maps a physical controller side ({@code isRight}) to the logical main/offhand slot,
+     * fixing the left-handed arm/item swap bug from Visor commit f5add3b.
+     */
+    public static boolean isMainHand(boolean isRight) {
+        return VRClientSettings.leftHanded ? !isRight : isRight;
+    }
+
+    /**
+     * Computes Visor's {@link VRItemPoseDefaults.HandRenderState} for a hand.
+     */
+    private static VRItemPoseDefaults.HandRenderState getHandRenderState(
+            Minecraft mc, boolean isMainHand, ItemStack heldItem, ItemStack preview) {
+        if (preview != null) {
+            return VRItemPoseDefaults.HandRenderState.WORLD_HAND_NORMAL;
+        }
+        if (com.gtnhvr.gameplay.tasks.VRTaskBow.isBowItem(heldItem)) {
+            return VRItemPoseDefaults.HandRenderState.WORLD_HAND_ITEM_ONLY;
+        }
+        com.gtnhvr.gameplay.tasks.VRTaskBow bowTask = com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance();
+        if (bowTask.isNotched() && bowTask.isBowHeld(mc) && isMainHand != bowTask.isBowInMainHand()) {
+            return VRItemPoseDefaults.HandRenderState.WORLD_HAND_NO_ITEM;
+        }
+        return VRItemPoseDefaults.HandRenderState.WORLD_HAND_NORMAL;
+    }
+
+    private static void renderHeldItem(Vector3f pos, Quaternionf rot, boolean isRight, boolean isMainHand, Minecraft mc) {
         if (mc == null) return;
         ItemStack preview = com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.getActivePreviewItem();
         ItemStack heldItem;
         if (preview != null) {
             heldItem = preview;
         } else {
-            heldItem = isRight
+            heldItem = isMainHand
                     ? (mc.thePlayer != null ? mc.thePlayer.getHeldItem() : null)
                     : VRHotbarSelector.getInstance().getOffhandItemStack(mc);
         }
@@ -822,7 +850,7 @@ public final class VRHandRenderer {
 
         // VisorEssentials HandRenderState.WORLD_HAND_NO_ITEM: hide offhand item while bow is notched/drawing.
         com.gtnhvr.gameplay.tasks.VRTaskBow bowTask = com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance();
-        if (preview == null && bowTask.isNotched() && bowTask.isBowHeld(mc) && isRight != bowTask.isBowInMainHand()) {
+        if (preview == null && bowTask.isNotched() && bowTask.isBowHeld(mc) && isMainHand != bowTask.isBowInMainHand()) {
             return;
         }
 
@@ -832,7 +860,7 @@ public final class VRHandRenderer {
             if (handler.isLeftHandTracked() && handler.isRightHandTracked()) {
                 boolean mainIsThaumo = isThaumometer(mc.thePlayer.getHeldItem());
                 boolean offIsThaumo = isThaumometer(VRHotbarSelector.getInstance().getOffhandItemStack(mc));
-                if ((mainIsThaumo && !isRight) || (!mainIsThaumo && offIsThaumo && isRight)) {
+                if ((mainIsThaumo && !isMainHand) || (!mainIsThaumo && offIsThaumo && isMainHand)) {
                     return;
                 }
             }
@@ -881,7 +909,7 @@ public final class VRHandRenderer {
                 // In two-handed mode, render once from whichever hand holds the Thaumometer
                 if (twoHanded && preview == null && mc.thePlayer != null) {
                     boolean mainIsThaumo = isThaumometer(mc.thePlayer.getHeldItem());
-                    if ((mainIsThaumo && !isRight) || (!mainIsThaumo && isRight)) {
+                    if ((mainIsThaumo && !isMainHand) || (!mainIsThaumo && isMainHand)) {
                         return;
                     }
                 }
@@ -908,13 +936,13 @@ public final class VRHandRenderer {
 
             // 1. Controller Root Space
             boolean drawingThisBow = (category == VRItemCategory.BOW && preview == null
-                    && bowTask.isDrawing() && bowTask.isBowInMainHand() == isRight);
+                    && bowTask.isDrawing() && bowTask.isBowInMainHand() == isMainHand);
             if (drawingThisBow) {
                 float gunAngle = VRControllerHandler.getInstance().getControllerGunAngle(isRight);
                 Quaternionf bowWorldRot = new Quaternionf(rot)
                         .rotateZ((float) Math.toRadians(mirror * (-10.0F + offset.roll)))
                         .rotateY((float) Math.toRadians(mirror * offset.yaw))
-                        .rotateX((float) Math.toRadians(gunAngle - 67.0F + offset.pitch));
+                        .rotateX((float) Math.toRadians(gunAngle - VRItemPoseDefaults.DEFAULT_GUN_ANGLE + offset.pitch));
                 Vector3f bowAnchorPos = new Vector3f(mirror * (0.06F + offset.posX), offset.posY, -0.08F + offset.posZ);
                 rot.transform(bowAnchorPos).add(pos);
                 renderPhysicalBowStringAndArrow(bowAnchorPos, bowWorldRot, isRight, bowTask);
@@ -923,20 +951,22 @@ public final class VRHandRenderer {
             GLStateManager.glTranslatef(pos.x, pos.y, pos.z);
             applyQuaternionRotation(rot);
 
-            // 2. Symmetric Hand Grip Anchor + User Calibration Offset (always centered at grip (0,0,0))
+            // 2. Symmetric Hand Grip Anchor + Visor default pose + User Calibration Offset
+            VRItemPoseDefaults.TransformType visorType = VRItemPoseDefaults.classify(heldItem);
+            VRItemPoseDefaults.PoseParams def = VRItemPoseDefaults.computeDefaults(visorType, mirror);
             if (category == VRItemCategory.BOW) {
-                // VisorEssentials BowItemPose: gunAngle - 67 deg pitch, -10 deg inward roll
+                // VisorEssentials BowItemPose: gunAngle - DEFAULT_GUN_ANGLE pitch, -10 deg inward roll
                 float gunAngle = VRControllerHandler.getInstance().getControllerGunAngle(isRight);
-                GLStateManager.glTranslatef(mirror * (0.06F + offset.posX), offset.posY, -0.08F + offset.posZ);
-                GLStateManager.glRotatef(mirror * (-10.0F + offset.roll), 0.0F, 0.0F, 1.0F);
+                GLStateManager.glTranslatef(def.translateX + mirror * offset.posX, def.translateY + offset.posY, def.translateZ + offset.posZ);
+                GLStateManager.glRotatef(def.roll + mirror * offset.roll, 0.0F, 0.0F, 1.0F);
                 if (offset.yaw != 0.0F) GLStateManager.glRotatef(mirror * offset.yaw, 0.0F, 1.0F, 0.0F);
-                GLStateManager.glRotatef(gunAngle - 67.0F + offset.pitch, 1.0F, 0.0F, 0.0F);
+                GLStateManager.glRotatef(gunAngle - VRItemPoseDefaults.DEFAULT_GUN_ANGLE + offset.pitch, 1.0F, 0.0F, 0.0F);
             } else {
-                GLStateManager.glTranslatef(mirror * (0.012F + offset.posX), 0.010F + offset.posY, offset.posZ);
-                GLStateManager.glRotatef(mirror * -5.0F, 0.0F, 0.0F, 1.0F);
-                if (offset.yaw != 0.0F) GLStateManager.glRotatef(mirror * offset.yaw, 0.0F, 1.0F, 0.0F);
-                if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                if (offset.roll != 0.0F) GLStateManager.glRotatef(mirror * offset.roll, 0.0F, 0.0F, 1.0F);
+                GLStateManager.glTranslatef(def.translateX + mirror * offset.posX, def.translateY + offset.posY, def.translateZ + offset.posZ);
+                if (def.prePitch != 0.0F) GLStateManager.glRotatef(def.prePitch, 1.0F, 0.0F, 0.0F);
+                GLStateManager.glRotatef(def.roll + mirror * offset.roll, 0.0F, 0.0F, 1.0F);
+                if (def.yaw != 0.0F || offset.yaw != 0.0F) GLStateManager.glRotatef(def.yaw + mirror * offset.yaw, 0.0F, 1.0F, 0.0F);
+                if (def.pitch != 0.0F || offset.pitch != 0.0F) GLStateManager.glRotatef(def.pitch + offset.pitch, 1.0F, 0.0F, 0.0F);
             }
 
             // 3. Determine renderer path (always prefer EQUIPPED over EQUIPPED_FIRST_PERSON to avoid flat-screen hacks)

@@ -358,9 +358,10 @@ public final class GuiEventHandler {
             return;
         }
 
-        // Visor 1:1 HUD: completely suppress vanilla flat bottom hotbar, screen crosshair, helmet, and portal overlays
+        // Suppress vanilla flat bottom hotbar when hudDisabledHotbar is enabled, plus screen crosshair and portal overlays
         // (Vignette is cancelled via MixinGuiIngame)
-        if (event.type == net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType.HOTBAR
+        if ((event.type == net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType.HOTBAR
+                        && com.gtnhvr.settings.VRClientSettings.hudDisabledHotbar)
                 || event.type == net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType.CROSSHAIRS
                 || event.type == net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType.PORTAL) {
             event.setCanceled(true);

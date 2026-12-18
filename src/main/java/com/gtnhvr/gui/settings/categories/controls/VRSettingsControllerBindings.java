@@ -10,27 +10,42 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import net.minecraft.client.resources.I18n;
 import org.lwjgl.input.Keyboard;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 /**
- * In-world bindings for every standard digital controller control, stick direction,
- * and the two additional shoulder gestures. Zero keeps the built-in control mapping.
- * A selected keyboard key is emitted as a normal Minecraft/Forge key binding.
+ * Visor-style controller bindings screen organized into clear sections
+ * (Buttons / Sticks / Shoulders / All) with conflict highlighting and a
+ * {@link VRSettingsSelectKeyMapping} picker backed by all GTNH KeyBindings
+ * (with VR virtual keyboard fallback).
  */
 @Lwjgl3Aware
 public final class VRSettingsControllerBindings extends VROptionsSet {
     private static final int NO_CAPTURE = -1;
 
+    private enum Section {
+        BUTTONS("Buttons"),
+        STICKS("Sticks"),
+        SHOULDERS("Shoulders"),
+        ALL("All");
+
+        final String label;
+        Section(String label) { this.label = label; }
+    }
+
     private static final class Binding {
         final int id;
+        final Section section;
         final String labelKey;
         final IntSupplier getter;
         final IntConsumer setter;
         final boolean hasDefaultAction;
 
-        Binding(int id, String labelKey, IntSupplier getter, IntConsumer setter, boolean hasDefaultAction) {
+        Binding(int id, Section section, String labelKey, IntSupplier getter, IntConsumer setter, boolean hasDefaultAction) {
             this.id = id;
+            this.section = section;
             this.labelKey = labelKey;
             this.getter = getter;
             this.setter = setter;
@@ -39,50 +54,51 @@ public final class VRSettingsControllerBindings extends VROptionsSet {
     }
 
     private static final Binding[] BINDINGS = new Binding[] {
-        new Binding(0, "gtnhvr.bindings.right_trigger",
+        new Binding(0, Section.BUTTONS, "gtnhvr.bindings.right_trigger",
                 () -> VRClientSettings.controllerRightTriggerKeyCode, v -> VRClientSettings.controllerRightTriggerKeyCode = v, true),
-        new Binding(1, "gtnhvr.bindings.left_trigger",
+        new Binding(1, Section.BUTTONS, "gtnhvr.bindings.left_trigger",
                 () -> VRClientSettings.controllerLeftTriggerKeyCode, v -> VRClientSettings.controllerLeftTriggerKeyCode = v, true),
-        new Binding(2, "gtnhvr.bindings.right_a",
+        new Binding(2, Section.BUTTONS, "gtnhvr.bindings.right_a",
                 () -> VRClientSettings.controllerRightAKeyCode, v -> VRClientSettings.controllerRightAKeyCode = v, true),
-        new Binding(3, "gtnhvr.bindings.right_b",
+        new Binding(3, Section.BUTTONS, "gtnhvr.bindings.right_b",
                 () -> VRClientSettings.controllerRightBKeyCode, v -> VRClientSettings.controllerRightBKeyCode = v, true),
-        new Binding(4, "gtnhvr.bindings.left_x",
+        new Binding(4, Section.BUTTONS, "gtnhvr.bindings.left_x",
                 () -> VRClientSettings.controllerLeftXKeyCode, v -> VRClientSettings.controllerLeftXKeyCode = v, true),
-        new Binding(5, "gtnhvr.bindings.left_y",
+        new Binding(5, Section.BUTTONS, "gtnhvr.bindings.left_y",
                 () -> VRClientSettings.controllerLeftYKeyCode, v -> VRClientSettings.controllerLeftYKeyCode = v, true),
-        new Binding(6, "gtnhvr.bindings.left_menu",
+        new Binding(6, Section.BUTTONS, "gtnhvr.bindings.left_menu",
                 () -> VRClientSettings.controllerLeftMenuKeyCode, v -> VRClientSettings.controllerLeftMenuKeyCode = v, true),
-        new Binding(7, "gtnhvr.bindings.right_stick_click",
+        new Binding(7, Section.BUTTONS, "gtnhvr.bindings.right_stick_click",
                 () -> VRClientSettings.controllerRightStickClickKeyCode, v -> VRClientSettings.controllerRightStickClickKeyCode = v, true),
-        new Binding(8, "gtnhvr.bindings.left_stick_click",
+        new Binding(8, Section.BUTTONS, "gtnhvr.bindings.left_stick_click",
                 () -> VRClientSettings.controllerLeftStickClickKeyCode, v -> VRClientSettings.controllerLeftStickClickKeyCode = v, true),
-        new Binding(9, "gtnhvr.bindings.right_grip",
+        new Binding(9, Section.BUTTONS, "gtnhvr.bindings.right_grip",
                 () -> VRClientSettings.controllerRightGripKeyCode, v -> VRClientSettings.controllerRightGripKeyCode = v, true),
-        new Binding(10, "gtnhvr.bindings.left_grip",
+        new Binding(10, Section.BUTTONS, "gtnhvr.bindings.left_grip",
                 () -> VRClientSettings.controllerLeftGripKeyCode, v -> VRClientSettings.controllerLeftGripKeyCode = v, true),
-        new Binding(11, "gtnhvr.controls.shoulder.right_to_left",
+        new Binding(11, Section.SHOULDERS, "gtnhvr.controls.shoulder.right_to_left",
                 () -> VRClientSettings.shoulderRightToLeftKeyCode, v -> VRClientSettings.shoulderRightToLeftKeyCode = v, false),
-        new Binding(12, "gtnhvr.controls.shoulder.left_to_right",
+        new Binding(12, Section.SHOULDERS, "gtnhvr.controls.shoulder.left_to_right",
                 () -> VRClientSettings.shoulderLeftToRightKeyCode, v -> VRClientSettings.shoulderLeftToRightKeyCode = v, false),
-        new Binding(13, "gtnhvr.bindings.left_stick_up",
+        new Binding(13, Section.STICKS, "gtnhvr.bindings.left_stick_up",
                 () -> VRClientSettings.controllerLeftStickUpKeyCode, v -> VRClientSettings.controllerLeftStickUpKeyCode = v, true),
-        new Binding(14, "gtnhvr.bindings.left_stick_down",
+        new Binding(14, Section.STICKS, "gtnhvr.bindings.left_stick_down",
                 () -> VRClientSettings.controllerLeftStickDownKeyCode, v -> VRClientSettings.controllerLeftStickDownKeyCode = v, true),
-        new Binding(15, "gtnhvr.bindings.left_stick_left",
+        new Binding(15, Section.STICKS, "gtnhvr.bindings.left_stick_left",
                 () -> VRClientSettings.controllerLeftStickLeftKeyCode, v -> VRClientSettings.controllerLeftStickLeftKeyCode = v, true),
-        new Binding(16, "gtnhvr.bindings.left_stick_right",
+        new Binding(16, Section.STICKS, "gtnhvr.bindings.left_stick_right",
                 () -> VRClientSettings.controllerLeftStickRightKeyCode, v -> VRClientSettings.controllerLeftStickRightKeyCode = v, true),
-        new Binding(17, "gtnhvr.bindings.right_stick_up",
+        new Binding(17, Section.STICKS, "gtnhvr.bindings.right_stick_up",
                 () -> VRClientSettings.controllerRightStickUpKeyCode, v -> VRClientSettings.controllerRightStickUpKeyCode = v, true),
-        new Binding(18, "gtnhvr.bindings.right_stick_down",
+        new Binding(18, Section.STICKS, "gtnhvr.bindings.right_stick_down",
                 () -> VRClientSettings.controllerRightStickDownKeyCode, v -> VRClientSettings.controllerRightStickDownKeyCode = v, true),
-        new Binding(19, "gtnhvr.bindings.right_stick_left",
+        new Binding(19, Section.STICKS, "gtnhvr.bindings.right_stick_left",
                 () -> VRClientSettings.controllerRightStickLeftKeyCode, v -> VRClientSettings.controllerRightStickLeftKeyCode = v, true),
-        new Binding(20, "gtnhvr.bindings.right_stick_right",
+        new Binding(20, Section.STICKS, "gtnhvr.bindings.right_stick_right",
                 () -> VRClientSettings.controllerRightStickRightKeyCode, v -> VRClientSettings.controllerRightStickRightKeyCode = v, true)
     };
 
+    private Section activeSection = Section.BUTTONS;
     private int captureTarget = NO_CAPTURE;
 
     public VRSettingsControllerBindings(VRSettingsScreen screen, VROptionsSet previousSet) {
@@ -91,87 +107,152 @@ public final class VRSettingsControllerBindings extends VROptionsSet {
 
     @Override
     protected void buildWidgets() {
-        widgets.add(new OptionWidget.ToggleWidget(
-                OptionWidgetPosition.CENTER, 0,
-                I18n.format("gtnhvr.controls.shoulder.master"),
-                () -> VRClientSettings.shoulderGesturesEnabled,
-                value -> {
-                    VRClientSettings.shoulderGesturesEnabled = value;
-                    VRClientSettings.save();
-                },
-                I18n.format("gtnhvr.controls.shoulder.master.tooltip")
+        // Row 0: Section selector tabs (Buttons / Sticks / Shoulders / All)
+        widgets.add(new OptionWidget.ButtonWidget(
+                OptionWidgetPosition.LEFT, 0,
+                () -> (activeSection == Section.BUTTONS ? "§a" : "") + "[ " + Section.BUTTONS.label + " ]",
+                () -> { activeSection = Section.BUTTONS; init(); },
+                "Show main controller buttons, triggers, and grips"
         ));
-
-        widgets.add(new OptionWidget.ToggleWidget(
+        widgets.add(new OptionWidget.ButtonWidget(
+                OptionWidgetPosition.RIGHT, 0,
+                () -> (activeSection == Section.STICKS ? "§a" : "") + "[ " + Section.STICKS.label + " ]",
+                () -> { activeSection = Section.STICKS; init(); },
+                "Show thumbstick directional bindings"
+        ));
+        widgets.add(new OptionWidget.ButtonWidget(
                 OptionWidgetPosition.LEFT, 1,
-                I18n.format("gtnhvr.controls.shoulder.right_to_left.enabled"),
-                () -> VRClientSettings.shoulderRightToLeftEnabled,
-                value -> {
-                    VRClientSettings.shoulderRightToLeftEnabled = value;
-                    VRClientSettings.save();
-                },
-                I18n.format("gtnhvr.controls.shoulder.right_to_left.enabled.tooltip")
+                () -> (activeSection == Section.SHOULDERS ? "§a" : "") + "[ " + Section.SHOULDERS.label + " ]",
+                () -> { activeSection = Section.SHOULDERS; init(); },
+                "Show shoulder gesture bindings and tuning"
         ));
-
-        widgets.add(new OptionWidget.ToggleWidget(
+        widgets.add(new OptionWidget.ButtonWidget(
                 OptionWidgetPosition.RIGHT, 1,
-                I18n.format("gtnhvr.controls.shoulder.left_to_right.enabled"),
-                () -> VRClientSettings.shoulderLeftToRightEnabled,
-                value -> {
-                    VRClientSettings.shoulderLeftToRightEnabled = value;
-                    VRClientSettings.save();
-                },
-                I18n.format("gtnhvr.controls.shoulder.left_to_right.enabled.tooltip")
+                () -> (activeSection == Section.ALL ? "§a" : "") + "[ " + Section.ALL.label + " ]",
+                () -> { activeSection = Section.ALL; init(); },
+                "Show every binding in one list"
         ));
 
-        // Two compact columns. The settings screen scrolls this list on either thumbstick.
-        for (int i = 0; i < BINDINGS.length; i++) {
-            final Binding binding = BINDINGS[i];
-            OptionWidgetPosition position = (i % 2 == 0)
-                    ? OptionWidgetPosition.LEFT : OptionWidgetPosition.RIGHT;
-            int row = 2 + i / 2;
-            widgets.add(new OptionWidget.ButtonWidget(
-                    position, row,
-                    () -> captureTarget == binding.id
-                            ? I18n.format("gtnhvr.bindings.press_key")
-                            : I18n.format(binding.labelKey) + ": " + formatKey(binding),
-                    () -> beginCapture(binding.id),
-                    I18n.format("gtnhvr.bindings.key.tooltip")
+        int row = 2;
+        if (activeSection == Section.SHOULDERS || activeSection == Section.ALL) {
+            widgets.add(new OptionWidget.ToggleWidget(
+                    OptionWidgetPosition.CENTER, row++,
+                    I18n.format("gtnhvr.controls.shoulder.master"),
+                    () -> VRClientSettings.shoulderGesturesEnabled,
+                    value -> {
+                        VRClientSettings.shoulderGesturesEnabled = value;
+                        VRClientSettings.save();
+                    },
+                    I18n.format("gtnhvr.controls.shoulder.master.tooltip")
+            ));
+
+            widgets.add(new OptionWidget.ToggleWidget(
+                    OptionWidgetPosition.LEFT, row,
+                    I18n.format("gtnhvr.controls.shoulder.right_to_left.enabled"),
+                    () -> VRClientSettings.shoulderRightToLeftEnabled,
+                    value -> {
+                        VRClientSettings.shoulderRightToLeftEnabled = value;
+                        VRClientSettings.save();
+                    },
+                    I18n.format("gtnhvr.controls.shoulder.right_to_left.enabled.tooltip")
+            ));
+
+            widgets.add(new OptionWidget.ToggleWidget(
+                    OptionWidgetPosition.RIGHT, row++,
+                    I18n.format("gtnhvr.controls.shoulder.left_to_right.enabled"),
+                    () -> VRClientSettings.shoulderLeftToRightEnabled,
+                    value -> {
+                        VRClientSettings.shoulderLeftToRightEnabled = value;
+                        VRClientSettings.save();
+                    },
+                    I18n.format("gtnhvr.controls.shoulder.left_to_right.enabled.tooltip")
             ));
         }
 
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 13,
-                I18n.format("gtnhvr.controls.shoulder.distance"),
-                0.10F, 0.45F, 0.01F,
-                () -> VRClientSettings.shoulderGestureDistance,
-                value -> {
-                    VRClientSettings.shoulderGestureDistance = value;
-                    VRClientSettings.save();
-                },
-                value -> String.format("%.0f cm", value * 100.0F),
-                I18n.format("gtnhvr.controls.shoulder.distance.tooltip")
-        ));
+        List<Binding> visible = new ArrayList<>();
+        for (Binding b : BINDINGS) {
+            if (activeSection == Section.ALL || b.section == activeSection) {
+                visible.add(b);
+            }
+        }
 
-        widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 13,
-                I18n.format("gtnhvr.controls.shoulder.hold"),
-                0.25F, 2.50F, 0.25F,
-                () -> VRClientSettings.shoulderGestureHoldSeconds,
-                value -> {
-                    VRClientSettings.shoulderGestureHoldSeconds = value;
+        for (int i = 0; i < visible.size(); i++) {
+            final Binding binding = visible.get(i);
+            OptionWidgetPosition position = (i % 2 == 0)
+                    ? OptionWidgetPosition.LEFT : OptionWidgetPosition.RIGHT;
+            int r = row + i / 2;
+            widgets.add(new OptionWidget.ButtonWidget(
+                    position, r,
+                    () -> {
+                        if (captureTarget == binding.id) {
+                            return I18n.format("gtnhvr.bindings.press_key");
+                        }
+                        String conflictPrefix = hasConflict(binding) ? "§c! " : "";
+                        return conflictPrefix + I18n.format(binding.labelKey) + ": " + formatKey(binding);
+                    },
+                    () -> openPicker(binding),
+                    hasConflict(binding)
+                            ? "§cConflict: another controller input uses the same key!"
+                            : I18n.format("gtnhvr.bindings.key.tooltip")
+            ));
+        }
+
+        if (activeSection == Section.SHOULDERS || activeSection == Section.ALL) {
+            int sliderRow = row + (visible.size() + 1) / 2;
+            widgets.add(new OptionWidget.SliderWidget(
+                    OptionWidgetPosition.LEFT, sliderRow,
+                    I18n.format("gtnhvr.controls.shoulder.distance"),
+                    0.10F, 0.45F, 0.01F,
+                    () -> VRClientSettings.shoulderGestureDistance,
+                    value -> {
+                        VRClientSettings.shoulderGestureDistance = value;
+                        VRClientSettings.save();
+                    },
+                    value -> String.format("%.0f cm", value * 100.0F),
+                    I18n.format("gtnhvr.controls.shoulder.distance.tooltip")
+            ));
+
+            widgets.add(new OptionWidget.SliderWidget(
+                    OptionWidgetPosition.RIGHT, sliderRow,
+                    I18n.format("gtnhvr.controls.shoulder.hold"),
+                    0.25F, 2.50F, 0.25F,
+                    () -> VRClientSettings.shoulderGestureHoldSeconds,
+                    value -> {
+                        VRClientSettings.shoulderGestureHoldSeconds = value;
+                        VRClientSettings.save();
+                    },
+                    value -> String.format("%.2f s", value),
+                    I18n.format("gtnhvr.controls.shoulder.hold.tooltip")
+            ));
+        }
+    }
+
+    private void openPicker(Binding binding) {
+        screen.pushOptionsSet(new VRSettingsSelectKeyMapping(
+                screen,
+                this,
+                I18n.format(binding.labelKey),
+                keyCode -> {
+                    binding.setter.accept(Math.max(0, keyCode));
                     VRClientSettings.save();
                 },
-                value -> String.format("%.2f s", value),
-                I18n.format("gtnhvr.controls.shoulder.hold.tooltip")
+                () -> beginCapture(binding.id)
         ));
+    }
+
+    private static boolean hasConflict(Binding binding) {
+        int code = binding.getter.getAsInt();
+        if (code <= 0) return false;
+        for (Binding other : BINDINGS) {
+            if (other.id != binding.id && other.getter.getAsInt() == code) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void beginCapture(int target) {
         captureTarget = target;
-        // Open the existing in-world VR keyboard so the binding can be selected without
-        // a physical keyboard. VRVirtualKeyboard dispatches captured presses straight back
-        // to handleVirtualKeyboardKey instead of typing into the settings screen.
         VRVirtualKeyboard.getInstance().showForBindingCapture();
     }
 
@@ -215,8 +296,6 @@ public final class VRSettingsControllerBindings extends VROptionsSet {
     public boolean handleKeyTyped(char typedChar, int keyCode) {
         if (captureTarget == NO_CAPTURE) return false;
 
-        // The physical Escape key cancels; the virtual keyboard's Escape key is assigned
-        // through handleVirtualKeyboardKey(), so both operations remain possible.
         if (keyCode == Keyboard.KEY_ESCAPE) {
             finishCapture();
             return true;

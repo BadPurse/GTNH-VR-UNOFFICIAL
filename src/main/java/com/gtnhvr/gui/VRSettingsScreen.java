@@ -576,15 +576,16 @@ public class VRSettingsScreen extends GuiScreen {
 
     public void drawScaledStringCentered(String text, int centerX, int centerY, int color, int maxW) {
         int strW = this.fontRendererObj.getStringWidth(text);
-        if (strW <= maxW || strW == 0) {
+        float userScale = Math.max(0.5F, Math.min(1.5F, VRClientSettings.settingsTextScale));
+        float fitScale = (strW > 0 && strW * userScale > maxW) ? ((float) maxW / (float) strW) : userScale;
+        if (Math.abs(fitScale - 1.0F) < 0.01F) {
             drawCenteredString(this.fontRendererObj, text, centerX, centerY, color);
             return;
         }
 
-        float scale = (float) maxW / (float) strW;
         GLStateManager.glPushMatrix();
         GLStateManager.glTranslatef(centerX, centerY + 4, 0.0F);
-        GLStateManager.glScalef(scale, scale, 1.0F);
+        GLStateManager.glScalef(fitScale, fitScale, 1.0F);
         this.fontRendererObj.drawStringWithShadow(text, -strW / 2, -4, color);
         GLStateManager.glPopMatrix();
     }

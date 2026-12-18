@@ -40,8 +40,9 @@ public final class BowAimCrosshairRenderer {
 
         VRControllerHandler handler = VRControllerHandler.getInstance();
         boolean bowInMain = bow.isBowInMainHand();
-        Vector3f bowWorldPos = bowInMain ? handler.getRightHandWorldPos(partialTicks) : handler.getLeftHandWorldPos(partialTicks);
-        Vector3f aimDir = bowInMain ? handler.getRightHandWorldDir() : handler.getLeftHandWorldDir();
+        boolean bowPhysicalRight = com.gtnhvr.settings.VRClientSettings.leftHanded ? !bowInMain : bowInMain;
+        Vector3f bowWorldPos = bowPhysicalRight ? handler.getRightHandWorldPos(partialTicks) : handler.getLeftHandWorldPos(partialTicks);
+        Vector3f aimDir = bowPhysicalRight ? handler.getRightHandWorldDir() : handler.getLeftHandWorldDir();
         if (bowWorldPos == null || aimDir == null || aimDir.lengthSquared() < 1e-6F) return;
         aimDir = new Vector3f(aimDir).normalize();
 

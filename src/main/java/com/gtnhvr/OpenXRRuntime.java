@@ -521,8 +521,9 @@ public final class OpenXRRuntime {
                 GLStateManager.glLoadMatrix(mv);
             }
 
-            // Keep multiplayer VR overlay focus indicator synced even while a GUI screen is open
+            // Keep multiplayer VR overlay focus indicator and remote hand poses synced
             com.gtnhvr.gui.VROverlayFocusVisualizer.update(mc);
+            com.gtnhvr.gui.VRRemotePlayerRenderer.updateAndSync(mc, hmdPos, partialTicks);
 
             boolean inGameGui = (mc.currentScreen != null);
             if (!inGameGui) {
@@ -537,8 +538,9 @@ public final class OpenXRRuntime {
                 com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance().renderTrajectoryArc();
                 com.gtnhvr.gui.BowAimCrosshairRenderer.render(mc, eyeIndex, partialTicks);
 
-                // 2.55 Multiplayer VR overlay focus indicator above other players
+                // 2.55 Multiplayer VR overlay focus indicator & remote players' tracked hands
                 com.gtnhvr.gui.VROverlayFocusVisualizer.render(mc, eyeIndex, partialTicks);
+                com.gtnhvr.gui.VRRemotePlayerRenderer.render(mc, eyeIndex, partialTicks);
 
                 // 2.6 Mob Spawn Overlay (F7-style light level crosses in world space)
                 com.gtnhvr.gui.VRMobSpawnOverlay.getInstance().render(partialTicks, eyeIndex);
@@ -559,6 +561,10 @@ public final class OpenXRRuntime {
                 if (hasHud) {
                     com.gtnhvr.gui.VRHudRenderer.render(eyeIndex, hmdPos, hmdRot);
                 }
+
+                // 5.5 Movement state badge & stereo-safe game effects (on-fire / pumpkin)
+                com.gtnhvr.gui.VRMovementStateOverlay.render(mc, hmdPos, hmdRot);
+                com.gtnhvr.gui.VRGameEffects.render(mc, hmdPos, hmdRot);
 
                 // 6. Wrist Overlays (Inventory, Status, Map, World Info, Potions) - rendered purely by turning wrists, NO GRIP REQUIRED!
                 com.gtnhvr.gui.VRWristInventory.getInstance().render();

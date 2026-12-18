@@ -33,14 +33,6 @@ public class VRSettingsEyeEffects extends VROptionsSet {
 
         widgets.add(new OptionWidget.ToggleWidget(
                 OptionWidgetPosition.LEFT, 1,
-                I18n.format("visor.options.rendering.effects.eye_effects.freeze"),
-                () -> VRClientSettings.freezeEffectEnabled,
-                v -> { VRClientSettings.freezeEffectEnabled = v; VRClientSettings.save(); },
-                I18n.format("visor.options.rendering.effects.eye_effects.freeze.tooltip")
-        ));
-
-        widgets.add(new OptionWidget.ToggleWidget(
-                OptionWidgetPosition.RIGHT, 1,
                 I18n.format("visor.options.rendering.effects.eye_effects.pumpkin"),
                 () -> VRClientSettings.pumpkinEffectEnabled,
                 v -> { VRClientSettings.pumpkinEffectEnabled = v; VRClientSettings.save(); },

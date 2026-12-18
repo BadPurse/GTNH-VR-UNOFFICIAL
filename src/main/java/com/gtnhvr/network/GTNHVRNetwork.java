@@ -34,6 +34,23 @@ public final class GTNHVRNetwork {
         wrapper.registerMessage(PacketOverlayFocus.ServerHandler.class, PacketOverlayFocus.class, 2, Side.SERVER);
         wrapper.registerMessage(PacketOverlayFocus.ClientHandler.class, PacketOverlayFocus.class, 3, Side.CLIENT);
         wrapper.registerMessage(PacketServerSettingsSync.Handler.class, PacketServerSettingsSync.class, 4, Side.CLIENT);
+        wrapper.registerMessage(PacketPlayerVRPose.ServerHandler.class, PacketPlayerVRPose.class, 5, Side.SERVER);
+        wrapper.registerMessage(PacketPlayerVRPose.ClientHandler.class, PacketPlayerVRPose.class, 6, Side.CLIENT);
+    }
+
+    public static void sendPlayerVRPose(float hx, float hy, float hz,
+                                        float lx, float ly, float lz, float lqx, float lqy, float lqz, float lqw,
+                                        float rx, float ry, float rz, float rqx, float rqy, float rqz, float rqw,
+                                        boolean leftHanded) {
+        if (wrapper == null) return;
+        try {
+            wrapper.sendToServer(new PacketPlayerVRPose(
+                    new UUID(0L, 0L),
+                    hx, hy, hz,
+                    lx, ly, lz, lqx, lqy, lqz, lqw,
+                    rx, ry, rz, rqx, rqy, rqz, rqw,
+                    leftHanded));
+        } catch (Throwable ignored) {}
     }
 
     public static void sendBowTension(float tension) {
@@ -207,6 +224,92 @@ public final class GTNHVRNetwork {
                 GTNHVRServerConfig.serverAllowsBetterBow = msg.betterBow;
                 GTNHVRServerConfig.serverAllowsBetterInventory = msg.betterInventory;
                 GTNHVRServerConfig.serverAllowsOverlayFocus = msg.overlayFocus;
+                return null;
+            }
+        }
+    }
+
+    // ---- Packet 5/6: Multiplayer VR Head/Hands Pose (Client -> Server -> Clients) ----
+    public static class PacketPlayerVRPose implements IMessage {
+        public UUID playerId = new UUID(0L, 0L);
+        public float hx, hy, hz;
+        public float lx, ly, lz, lqx, lqy, lqz, lqw;
+        public float rx, ry, rz, rqx, rqy, rqz, rqw;
+        public boolean leftHanded;
+
+        public PacketPlayerVRPose() {}
+
+        public PacketPlayerVRPose(UUID playerId,
+                                  float hx, float hy, float hz,
+                                  float lx, float ly, float lz, float lqx, float lqy, float lqz, float lqw,
+                                  float rx, float ry, float rz, float rqx, float rqy, float rqz, float rqw,
+                                  boolean leftHanded) {
+            this.playerId = (playerId != null) ? playerId : new UUID(0L, 0L);
+            this.hx = hx; this.hy = hy; this.hz = hz;
+            this.lx = lx; this.ly = ly; this.lz = lz;
+            this.lqx = lqx; this.lqy = lqy; this.lqz = lqz; this.lqw = lqw;
+            this.rx = rx; this.ry = ry; this.rz = rz;
+            this.rqx = rqx; this.rqy = rqy; this.rqz = rqz; this.rqw = rqw;
+            this.leftHanded = leftHanded;
+        }
+
+        @Override
+        public void fromBytes(ByteBuf buf) {
+            playerId = new UUID(buf.readLong(), buf.readLong());
+            hx = buf.readFloat(); hy = buf.readFloat(); hz = buf.readFloat();
+            lx = buf.readFloat(); ly = buf.readFloat(); lz = buf.readFloat();
+            lqx = buf.readFloat(); lqy = buf.readFloat(); lqz = buf.readFloat(); lqw = buf.readFloat();
+            rx = buf.readFloat(); ry = buf.readFloat(); rz = buf.readFloat();
+            rqx = buf.readFloat(); rqy = buf.readFloat(); rqz = buf.readFloat(); rqw = buf.readFloat();
+            leftHanded = buf.readBoolean();
+        }
+
+        @Override
+        public void toBytes(ByteBuf buf) {
+            buf.writeLong(playerId.getMostSignificantBits());
+            buf.writeLong(playerId.getLeastSignificantBits());
+            buf.writeFloat(hx); buf.writeFloat(hy); buf.writeFloat(hz);
+            buf.writeFloat(lx); buf.writeFloat(ly); buf.writeFloat(lz);
+            buf.writeFloat(lqx); buf.writeFloat(lqy); buf.writeFloat(lqz); buf.writeFloat(lqw);
+            buf.writeFloat(rx); buf.writeFloat(ry); buf.writeFloat(rz);
+            buf.writeFloat(rqx); buf.writeFloat(rqy); buf.writeFloat(rqz); buf.writeFloat(rqw);
+            buf.writeBoolean(leftHanded);
+        }
+
+        public static class ServerHandler implements IMessageHandler<PacketPlayerVRPose, IMessage> {
+            @Override
+            public IMessage onMessage(PacketPlayerVRPose msg, MessageContext ctx) {
+                EntityPlayerMP player = ctx.getServerHandler().playerEntity;
+                if (player != null) {
+                    UUID id = player.getUniqueID();
+                    com.gtnhvr.server.VRPlayerPoseTracker.getInstance().updatePose(id,
+                            new com.gtnhvr.server.VRPlayerPoseTracker.PoseData(
+                                    msg.hx, msg.hy, msg.hz,
+                                    msg.lx, msg.ly, msg.lz, msg.lqx, msg.lqy, msg.lqz, msg.lqw,
+                                    msg.rx, msg.ry, msg.rz, msg.rqx, msg.rqy, msg.rqz, msg.rqw,
+                                    msg.leftHanded, System.currentTimeMillis()));
+                    if (wrapper != null) {
+                        wrapper.sendToDimension(new PacketPlayerVRPose(
+                                id,
+                                msg.hx, msg.hy, msg.hz,
+                                msg.lx, msg.ly, msg.lz, msg.lqx, msg.lqy, msg.lqz, msg.lqw,
+                                msg.rx, msg.ry, msg.rz, msg.rqx, msg.rqy, msg.rqz, msg.rqw,
+                                msg.leftHanded), player.dimension);
+                    }
+                }
+                return null;
+            }
+        }
+
+        public static class ClientHandler implements IMessageHandler<PacketPlayerVRPose, IMessage> {
+            @Override
+            public IMessage onMessage(PacketPlayerVRPose msg, MessageContext ctx) {
+                com.gtnhvr.server.VRPlayerPoseTracker.getInstance().updatePose(msg.playerId,
+                        new com.gtnhvr.server.VRPlayerPoseTracker.PoseData(
+                                msg.hx, msg.hy, msg.hz,
+                                msg.lx, msg.ly, msg.lz, msg.lqx, msg.lqy, msg.lqz, msg.lqw,
+                                msg.rx, msg.ry, msg.rz, msg.rqx, msg.rqy, msg.rqz, msg.rqw,
+                                msg.leftHanded, System.currentTimeMillis()));
                 return null;
             }
         }

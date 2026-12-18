@@ -101,11 +101,9 @@ public class VRTaskRoomCrawl {
             ratio = Math.max(0.0F, baseHeight - dropFromStanding) / baseHeight;
         }
 
-        // Hysteresis prevents flicker at the configured sneak/crawl thresholds.
-        boolean allowSneak = VRClientSettings.roomSneakEnabled || VRClientSettings.roomSneak;
-        float sneakEnter = VRClientSettings.roomSneakThreshold - 0.02F;
-        float sneakExit = VRClientSettings.roomSneakThreshold + 0.02F;
-        isSneaking = allowSneak && (isSneaking ? ratio <= sneakExit : ratio <= sneakEnter);
+        // Delegate physical sneak state to standalone VRTaskRoomSneak (matching Visor's TaskRoomSneak)
+        VRTaskRoomSneak.getInstance().update(mc, ratio * baseHeight, baseHeight);
+        isSneaking = VRTaskRoomSneak.getInstance().isSneaking();
 
         boolean allowCrawl = VRClientSettings.roomCrawlEnabled || VRClientSettings.roomCrawl;
         float crawlEnter = VRClientSettings.roomCrawlThreshold - 0.02F;
@@ -128,6 +126,7 @@ public class VRTaskRoomCrawl {
         }
         isCrawling = false;
         isSneaking = false;
+        VRTaskRoomSneak.getInstance().clear();
         stageHeightCalibrated = false;
         stageStandingHeadY = 0.0F;
         localHeightCalibrated = false;
@@ -155,6 +154,7 @@ public class VRTaskRoomCrawl {
         }
         isCrawling = false;
         isSneaking = false;
+        VRTaskRoomSneak.getInstance().clear();
         stageHeightCalibrated = false;
         stageStandingHeadY = 0.0F;
         localHeightCalibrated = false;

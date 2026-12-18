@@ -1212,6 +1212,7 @@ public final class VRControllerHandler {
         com.gtnhvr.gameplay.tasks.VRTaskBoat.getInstance().update(mc, this);
         com.gtnhvr.gameplay.tasks.VRTaskTeleport.getInstance().update(mc, this);
         com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance().update(mc, this);
+        com.gtnhvr.gameplay.tasks.VRTaskRoomShield.getInstance().update(mc, this);
         com.gtnhvr.gui.VRWristInventory.getInstance().update(mc, this);
         com.gtnhvr.gui.VRWristStatusOverlay.getInstance().update(mc, this);
         com.gtnhvr.gui.VRWristMapOverlay.getInstance().update(mc, this);
