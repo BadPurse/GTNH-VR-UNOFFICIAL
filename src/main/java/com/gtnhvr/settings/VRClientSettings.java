@@ -1,6 +1,8 @@
 package com.gtnhvr.settings;
 
 import com.gtnhvr.GTNHVRLog;
+import com.gtnhvr.gui.ar.ArDisplayMode;
+import com.gtnhvr.gui.ar.ArTriggerSource;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import net.minecraftforge.common.config.Configuration;
 
@@ -280,6 +282,17 @@ public final class VRClientSettings {
     public static float shoulderGestureDistance = 0.18F;
     public static float shoulderGestureHoldSeconds = 1.0F;
 
+    // Mods & AR Overlays
+    public static ArDisplayMode arDisplayMode = ArDisplayMode.AT_BLOCK;
+    public static ArTriggerSource arTriggerSource = ArTriggerSource.GAZE_ONLY;
+    public static boolean arMobSpawnF7 = false;
+    public static boolean arHoloInventory = true;
+    public static boolean arThaumcraft = true;
+    public static boolean arAe2 = true;
+    public static float arVisorHudDistance = 1.20F;
+    public static float arVisorHudScale = 1.00F;
+    public static float arVisorFollowSpeed = 6.00F;
+
     private VRClientSettings() {}
 
     public static void init(File configFile) {
@@ -485,6 +498,22 @@ public final class VRClientSettings {
             shoulderGestureDistance = (float) config.get("controls", "shoulderGestureDistance", (double) shoulderGestureDistance, "Shoulder gesture detection distance in meters", 0.10D, 0.45D).getDouble();
             shoulderGestureHoldSeconds = (float) config.get("controls", "shoulderGestureHoldSeconds", (double) shoulderGestureHoldSeconds, "How long a hand must stay at a shoulder", 0.25D, 2.50D).getDouble();
 
+            // Mods & AR Overlays
+            String displayModeStr = config.getString("arDisplayMode", "mods", arDisplayMode.name(), "AR overlay display mode: AT_BLOCK, VISOR_HUD_HEAD_LOCKED, VISOR_HUD_SMOOTH_FOLLOW");
+            try { arDisplayMode = ArDisplayMode.valueOf(displayModeStr); } catch (Exception ignored) {}
+
+            String triggerSourceStr = config.getString("arTriggerSource", "mods", arTriggerSource.name(), "AR targeting trigger source: GAZE_ONLY, CONTROLLER_ONLY");
+            try { arTriggerSource = ArTriggerSource.valueOf(triggerSourceStr); } catch (Exception ignored) {}
+
+            arMobSpawnF7 = config.getBoolean("arMobSpawnF7", "mods", arMobSpawnF7, "Enable F7 mob spawn overlay in VR");
+            arHoloInventory = config.getBoolean("arHoloInventory", "mods", arHoloInventory, "Enable HoloInventory container AR overlay in VR");
+            arThaumcraft = config.getBoolean("arThaumcraft", "mods", arThaumcraft, "Enable Thaumcraft Aura Node and Goggles AR overlays in VR");
+            arAe2 = config.getBoolean("arAe2", "mods", arAe2, "Enable AE2 Network Visualizer AR overlays in VR");
+
+            arVisorHudDistance = (float) config.get("mods", "arVisorHudDistance", (double) arVisorHudDistance, "Visor HUD distance in meters", 0.50D, 3.00D).getDouble();
+            arVisorHudScale = (float) config.get("mods", "arVisorHudScale", (double) arVisorHudScale, "Visor HUD scale multiplier", 0.50D, 2.50D).getDouble();
+            arVisorFollowSpeed = (float) config.get("mods", "arVisorFollowSpeed", (double) arVisorFollowSpeed, "Visor HUD smooth follow speed", 1.00D, 20.00D).getDouble();
+
             if (config.hasChanged()) {
                 config.save();
             }
@@ -665,6 +694,17 @@ public final class VRClientSettings {
             config.get("controls", "shoulderGestureDistance", 0.18D).set((double) shoulderGestureDistance);
             config.get("controls", "shoulderGestureHoldSeconds", 1.0D).set((double) shoulderGestureHoldSeconds);
 
+            // Mods & AR Overlays
+            config.get("mods", "arDisplayMode", arDisplayMode.name()).set(arDisplayMode.name());
+            config.get("mods", "arTriggerSource", arTriggerSource.name()).set(arTriggerSource.name());
+            config.get("mods", "arMobSpawnF7", false).set(arMobSpawnF7);
+            config.get("mods", "arHoloInventory", true).set(arHoloInventory);
+            config.get("mods", "arThaumcraft", true).set(arThaumcraft);
+            config.get("mods", "arAe2", true).set(arAe2);
+            config.get("mods", "arVisorHudDistance", 1.20D).set((double) arVisorHudDistance);
+            config.get("mods", "arVisorHudScale", 1.00D).set((double) arVisorHudScale);
+            config.get("mods", "arVisorFollowSpeed", 6.00D).set((double) arVisorFollowSpeed);
+
             // Custom Hand Offsets (Per-Hand & Per-Category)
             saveOffset("tool_right", toolRight, DEFAULT_TOOL_RIGHT);
             saveOffset("tool_left", toolLeft, DEFAULT_TOOL_LEFT);
@@ -842,6 +882,16 @@ public final class VRClientSettings {
         bowLeft.copyFrom(DEFAULT_BOW_LEFT);
         itemRight.copyFrom(DEFAULT_ITEM_RIGHT);
         itemLeft.copyFrom(DEFAULT_ITEM_LEFT);
+
+        arDisplayMode = ArDisplayMode.AT_BLOCK;
+        arTriggerSource = ArTriggerSource.GAZE_ONLY;
+        arMobSpawnF7 = false;
+        arHoloInventory = true;
+        arThaumcraft = true;
+        arAe2 = true;
+        arVisorHudDistance = 1.20F;
+        arVisorHudScale = 1.00F;
+        arVisorFollowSpeed = 6.00F;
 
         save();
     }

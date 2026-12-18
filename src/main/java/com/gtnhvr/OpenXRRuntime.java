@@ -7,7 +7,6 @@ import net.minecraft.client.renderer.EntityRenderer;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -61,9 +60,15 @@ public final class OpenXRRuntime {
     private static int currentEyeIndex;
     private static boolean isStageSpace;
 
-    private static final FloatBuffer projectionBuffer = BufferUtils.createFloatBuffer(16);
-    private static final FloatBuffer modelViewBuffer = BufferUtils.createFloatBuffer(16);
-    private static final FloatBuffer menuModelViewBuffer = BufferUtils.createFloatBuffer(16);
+    private static final FloatBuffer projectionBuffer = java.nio.ByteBuffer.allocateDirect(16 * Float.BYTES)
+            .order(java.nio.ByteOrder.nativeOrder())
+            .asFloatBuffer();
+    private static final FloatBuffer modelViewBuffer = java.nio.ByteBuffer.allocateDirect(16 * Float.BYTES)
+            .order(java.nio.ByteOrder.nativeOrder())
+            .asFloatBuffer();
+    private static final FloatBuffer menuModelViewBuffer = java.nio.ByteBuffer.allocateDirect(16 * Float.BYTES)
+            .order(java.nio.ByteOrder.nativeOrder())
+            .asFloatBuffer();
 
     private OpenXRRuntime() {}
 

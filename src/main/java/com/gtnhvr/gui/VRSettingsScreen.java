@@ -590,7 +590,9 @@ public class VRSettingsScreen extends GuiScreen {
     }
 
     public void playClickSound() {
-        this.mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
+        if (this.mc != null && this.mc.getSoundHandler() != null) {
+            this.mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
+        }
     }
 
     public static void drawTexturedQuad(int x, int y, int w, int h, int u, int v, int uW, int vH, int texW, int texH) {

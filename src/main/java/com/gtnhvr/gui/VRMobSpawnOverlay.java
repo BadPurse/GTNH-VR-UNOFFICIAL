@@ -47,11 +47,15 @@ public final class VRMobSpawnOverlay {
     }
 
     public boolean isEnabled() {
+        if (this.enabled != VRClientSettings.arMobSpawnF7) {
+            this.enabled = VRClientSettings.arMobSpawnF7;
+        }
         return enabled;
     }
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+        VRClientSettings.arMobSpawnF7 = enabled;
         // Force the first scan after enabling. Otherwise an off/on toggle during the
         // same ten-tick scan window leaves the overlay empty until the next world tick.
         lastScanTick = -1L;
@@ -61,7 +65,7 @@ public final class VRMobSpawnOverlay {
     }
 
     public void toggle() {
-        setEnabled(!enabled);
+        setEnabled(!isEnabled());
     }
 
     /**
@@ -69,7 +73,7 @@ public final class VRMobSpawnOverlay {
      * Called once every SCAN_INTERVAL_TICKS from the render loop.
      */
     public void update(Minecraft mc) {
-        if (!enabled || mc == null || mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) {
+        if (!isEnabled() || mc == null || mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) {
             return;
         }
 
@@ -166,7 +170,7 @@ public final class VRMobSpawnOverlay {
      * and Minecraft-world camera matrix, so world-relative block coordinates are required.
      */
     public void render(float partialTicks, int eyeIndex) {
-        if (!enabled) return;
+        if (!isEnabled()) return;
 
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) return;
@@ -184,7 +188,10 @@ public final class VRMobSpawnOverlay {
         GLStateManager.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
         GLStateManager.glPushMatrix();
-        java.nio.FloatBuffer projection = com.gtnhvr.OpenXRRuntime.getEyeProjectionBuffer(eyeIndex, 0.05F, 100.0F);
+        float farPlane = (mc != null && mc.gameSettings != null)
+                ? Math.max(128.0F, mc.gameSettings.renderDistanceChunks * 32.0F)
+                : 256.0F;
+        java.nio.FloatBuffer projection = com.gtnhvr.OpenXRRuntime.getEyeProjectionBuffer(eyeIndex, 0.05F, farPlane);
         if (projection != null) {
             GLStateManager.glLoadMatrix(projection);
         }
@@ -206,10 +213,14 @@ public final class VRMobSpawnOverlay {
             GLStateManager.glDepthFunc(GL11.GL_LEQUAL);
             GLStateManager.glDepthMask(false);
             GLStateManager.glLineWidth(2.5F);
+            GL11.glEnable(GL11.GL_LINE_SMOOTH);
+            GL11.glHint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+            GL11.glEnable(GL11.GL_POLYGON_OFFSET_LINE);
+            GL11.glPolygonOffset(-1.0f, -2.0f);
 
             // markerY is the air block above the solid support block; its Y coordinate
             // is exactly the support block's top face. The small offset avoids z-fighting.
-            final double yOffset = 0.005D;
+            final double yOffset = 0.025D;
             for (int i = 0; i < markerCount; i++) {
                 double bx = markerX[i] - camX;
                 double by = markerY[i] - camY + yOffset;
@@ -230,6 +241,9 @@ public final class VRMobSpawnOverlay {
                 GLStateManager.glEnd();
             }
         } finally {
+            GL11.glDisable(GL11.GL_POLYGON_OFFSET_LINE);
+            GL11.glDisable(GL11.GL_LINE_SMOOTH);
+            GLStateManager.glDepthMask(true);
             GLStateManager.glPopMatrix(); // Restore model-view
             GLStateManager.glMatrixMode(GL11.GL_PROJECTION);
             GLStateManager.glPopMatrix(); // Restore projection

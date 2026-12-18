@@ -27,6 +27,9 @@ public class GTNHVRLateMixins implements ILateMixinLoader {
             mixins.add("MixinGLStateManagerAlpha");
             mixins.add("MixinIrisGuiSlot");
         }
+        if (loadedMods.contains("NotEnoughItems")) {
+            mixins.add("MixinNEIClientHandler");
+        }
         return mixins;
     }
 }

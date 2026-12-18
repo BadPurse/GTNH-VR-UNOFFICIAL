@@ -12,7 +12,8 @@
     "MixinGLStateManagerAlpha",
     "MixinIrisHandRenderer",
     "MixinReeseSodiumVideoOptionsScreen",
-    "MixinIrisGuiSlot"
+    "MixinIrisGuiSlot",
+    "MixinNEIClientHandler"
   ],
   "injectors": {
     "defaultRequire": 1

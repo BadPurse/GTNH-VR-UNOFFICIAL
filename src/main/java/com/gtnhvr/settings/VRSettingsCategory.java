@@ -12,7 +12,8 @@ public enum VRSettingsCategory {
     MOVEMENT("movement"),
     IMMERSION("immersion"),
     GUI("gui"),
-    WORLD("world");
+    WORLD("world"),
+    MODS("mods");
 
     private final String key;
 
@@ -34,6 +35,7 @@ public enum VRSettingsCategory {
             case IMMERSION: return new VRSettingsImmersion(screen, null);
             case GUI: return new VRSettingsGui(screen, null);
             case WORLD: return new VRSettingsWorld(screen, null);
+            case MODS: return new VRSettingsMods(screen, null);
             default: return new VRSettingsPresets(screen, null);
         }
     }

@@ -317,6 +317,7 @@ public class VRPauseMenuScreen extends GuiScreen {
             case 45 -> { // Mob spawn markers
                 VRMobSpawnOverlay overlay = VRMobSpawnOverlay.getInstance();
                 overlay.toggle();
+                syncNeiMobOverlay(overlay.isEnabled());
                 button.displayString = mobSpawnButtonLabel();
                 if (this.mc != null && this.mc.thePlayer != null) {
                     this.mc.thePlayer.addChatMessage(new ChatComponentText(
@@ -439,5 +440,15 @@ public class VRPauseMenuScreen extends GuiScreen {
     @Override
     public boolean doesGuiPauseGame() {
         return true;
+    }
+
+    private static void syncNeiMobOverlay(boolean enabled) {
+        try {
+            Class<?> clazz = Class.forName("codechicken.nei.WorldOverlayRenderer");
+            java.lang.reflect.Field field = clazz.getField("mobOverlay");
+            field.setInt(null, enabled ? 1 : 0);
+        } catch (Throwable ignored) {
+            // Safe against NEI missing
+        }
     }
 }
