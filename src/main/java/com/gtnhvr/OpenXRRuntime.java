@@ -633,8 +633,7 @@ public final class OpenXRRuntime {
                 // Render floating 3D virtual keyboard if active
                 com.gtnhvr.gui.VRVirtualKeyboard.getInstance().render(mc);
 
-                // Render floating item-offset preview (if open) + pointer tool and 3D laser beam
-                com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.renderAndTickFloatingPreview(mc, hmdPos, hmdRot);
+                // Render sleek pointer tool and 3D laser beam
                 com.gtnhvr.gui.VRHandRenderer.render(eyeIndex, hmdPos, hmdRot);
                 VRControllerHandler.getInstance().renderLaser();
             }
@@ -1004,8 +1003,7 @@ public final class OpenXRRuntime {
                         // Render floating 3D virtual keyboard if active
                         com.gtnhvr.gui.VRVirtualKeyboard.getInstance().render(mc);
 
-                        // Render floating item-offset preview (if open) + pointer tool at hand and 3D laser beam pointing at virtual screen
-                        com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.renderAndTickFloatingPreview(mc, hmdPos, hmdRot);
+                        // Render sleek pointer tool at hand and 3D laser beam pointing at virtual screen
                         com.gtnhvr.gui.VRHandRenderer.render(eyeIndex, hmdPos, hmdRot);
                         VRControllerHandler.getInstance().renderLaser();
 

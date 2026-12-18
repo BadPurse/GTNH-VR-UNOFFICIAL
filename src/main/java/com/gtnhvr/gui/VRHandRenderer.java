@@ -677,16 +677,19 @@ public final class VRHandRenderer {
 
     private static void renderHeldItem(Vector3f pos, Quaternionf rot, boolean isRight, Minecraft mc) {
         if (mc == null) return;
-        ItemStack heldItem = isRight
-                ? (mc.thePlayer != null ? mc.thePlayer.getHeldItem() : null)
-                : VRHotbarSelector.getInstance().getOffhandItemStack(mc);
+        ItemStack preview = com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.getActivePreviewItem();
+        ItemStack heldItem = (preview != null)
+                ? preview
+                : (isRight
+                    ? (mc.thePlayer != null ? mc.thePlayer.getHeldItem() : null)
+                    : VRHotbarSelector.getInstance().getOffhandItemStack(mc));
 
         if (heldItem == null || heldItem.getItem() == null) return;
 
         // Visor's notched bow state renders the string hand/arm without its held item.
         // Avoid showing a second miniature item (usually the arrow) inside the drawn bow.
         com.gtnhvr.gameplay.tasks.VRTaskBow bowTask = com.gtnhvr.gameplay.tasks.VRTaskBow.getInstance();
-        if (bowTask.isDrawing() && isRight != bowTask.isBowInMainHand()) {
+        if (preview == null && bowTask.isDrawing() && isRight != bowTask.isBowInMainHand()) {
             return;
         }
 
@@ -780,25 +783,23 @@ public final class VRHandRenderer {
                     GLStateManager.glRotatef(30.0F, 1.0F, 0.0F, 0.0F);
                 }
             } else {
-                boolean hasGrabPose = (category != VRItemCategory.BOW) && (offset.posX != 0.0F || offset.posY != 0.0F
-                        || offset.posZ != 0.0F || offset.pitch != 0.0F || offset.yaw != 0.0F || offset.roll != 0.0F);
-                if (hasGrabPose) {
-                    GLStateManager.glTranslatef(offset.posX, offset.posY, offset.posZ);
-                    if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                    if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                    if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                    GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                } else switch (category) {
+                switch (category) {
                     case BLOCK_3D: {
-                        GLStateManager.glTranslatef(handX, 0.025F, -0.090F);
+                        GLStateManager.glTranslatef(handX + offset.posX, 0.025F + offset.posY, -0.090F + offset.posZ);
                         GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
+                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
+                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
+                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
                         GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
                         GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F); // center 1x1x1 unit cube
                         break;
                     }
                     case SWORD: {
-                        GLStateManager.glTranslatef(handX, 0.015F, -0.015F);
+                        GLStateManager.glTranslatef(handX + offset.posX, 0.015F + offset.posY, -0.015F + offset.posZ);
                         GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
+                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
+                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
+                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
                         GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
                         GLStateManager.glTranslatef(0.177F, -0.621F, -1.164F);
                         GLStateManager.glRotatef(37.2F, 0.0F, 1.0F, 0.0F);
@@ -806,16 +807,24 @@ public final class VRHandRenderer {
                         break;
                     }
                     case TINKER: {
-                        GLStateManager.glTranslatef(handX, 0.015F, -0.025F);
+                        // Position at fist, scale, align handle, then rotate around the tool's own handle axis
+                        GLStateManager.glTranslatef(handX + offset.posX, 0.015F + offset.posY, -0.015F + offset.posZ);
                         GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glRotatef(-45.0F, 1.0F, 0.0F, 0.0F);
                         GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                        GLStateManager.glTranslatef(-0.20F, -0.20F, -0.50F);
+                        GLStateManager.glTranslatef(0.250F, -0.754F, -1.068F);
+                        GLStateManager.glRotatef(37.2F, 0.0F, 1.0F, 0.0F);
+                        GLStateManager.glRotatef(-35.4F, 1.0F, 0.0F, 0.0F);
+                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
+                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
+                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
                         break;
                     }
                     case TOOL: {
-                        GLStateManager.glTranslatef(handX, 0.015F, -0.015F);
+                        GLStateManager.glTranslatef(handX + offset.posX, 0.015F + offset.posY, -0.015F + offset.posZ);
                         GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
+                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
+                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
+                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
                         GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
                         GLStateManager.glTranslatef(0.250F, -0.754F, -1.068F);
                         GLStateManager.glRotatef(37.2F, 0.0F, 1.0F, 0.0F);
