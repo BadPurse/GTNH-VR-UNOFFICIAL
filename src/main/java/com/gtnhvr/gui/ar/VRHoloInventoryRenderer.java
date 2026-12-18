@@ -5,13 +5,16 @@ import com.gtnhvr.settings.VRClientSettings;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.client.C03PacketPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.WorldServer;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.Map;
 
 /**
  * Triggers HoloInventory's native {@code doEvent} inside each VR stereo eye pass so
@@ -28,6 +31,8 @@ public final class VRHoloInventoryRenderer {
     private static Object holoServerEventHandler = null;
     private static Method scheduleMethod = null;
     private static Method handleLookedAtBlockMethod = null;
+    private static Map<?, ?> tileInventoryMap = null;
+    private static Constructor<?> coordCtor = null;
 
     private static int lastSyncedX = Integer.MIN_VALUE;
     private static int lastSyncedY = Integer.MIN_VALUE;
@@ -67,6 +72,10 @@ public final class VRHoloInventoryRenderer {
             doEventMethod = rendererCls.getDeclaredMethod("doEvent", float.class);
             doEventMethod.setAccessible(true);
 
+            tileInventoryMap = (Map<?, ?>) rendererCls.getField("tileInventoryMap").get(null);
+            Class<?> coordCls = Class.forName("net.dries007.holoInventory.util.Coord");
+            coordCtor = coordCls.getConstructor(int.class, MovingObjectPosition.class);
+
             Class<?> srvHandlerCls = Class.forName("net.dries007.holoInventory.server.ServerHandler");
             holoServerEventHandler = srvHandlerCls.getField("serverEventHandler").get(null);
             if (holoServerEventHandler != null) {
@@ -92,40 +101,64 @@ public final class VRHoloInventoryRenderer {
         invokeNativeHolo(eyeIndex, mc, partialTicks);
     }
 
-    private static void requestIntegratedServerSync(Minecraft mc, VRTargetInspector.TargetHit hit) {
-        if (holoServerEventHandler == null || scheduleMethod == null || handleLookedAtBlockMethod == null) {
-            return;
-        }
-        long nowTick = mc.theWorld.getTotalWorldTime();
-        boolean sameBlock = (hit.blockX == lastSyncedX && hit.blockY == lastSyncedY && hit.blockZ == lastSyncedZ);
-        if (sameBlock && lastSyncTick >= 0L && (nowTick - lastSyncTick) < 5L) {
-            return;
-        }
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null || server.getConfigurationManager() == null) {
-            return;
-        }
-        EntityPlayerMP playerMP = server.getConfigurationManager().func_152612_a(mc.thePlayer.getCommandSenderName());
-        if (playerMP == null || !(playerMP.worldObj instanceof WorldServer)) {
-            return;
+    private static void requestServerSyncIfMissing(Minecraft mc, VRTargetInspector.TargetHit hit) {
+        if (mc.theWorld == null || mc.thePlayer == null || hit.mop == null) return;
+
+        // Check if HoloInventory client cache already has this block
+        if (tileInventoryMap != null && coordCtor != null) {
+            try {
+                Object coord = coordCtor.newInstance(mc.theWorld.provider.dimensionId, hit.mop);
+                if (tileInventoryMap.containsKey(coord)) {
+                    return;
+                }
+            } catch (Throwable ignored) {}
         }
 
+        long nowTick = mc.theWorld.getTotalWorldTime();
+        boolean sameBlock = (hit.blockX == lastSyncedX && hit.blockY == lastSyncedY && hit.blockZ == lastSyncedZ);
+        if (sameBlock && lastSyncTick >= 0L && (nowTick - lastSyncTick) < 4L) {
+            return;
+        }
         lastSyncedX = hit.blockX;
         lastSyncedY = hit.blockY;
         lastSyncedZ = hit.blockZ;
         lastSyncTick = nowTick;
 
-        final MovingObjectPosition mopCopy = new MovingObjectPosition(
-                hit.blockX, hit.blockY, hit.blockZ, hit.sideHit, hit.mop.hitVec, true);
-        try {
-            scheduleMethod.invoke(holoServerEventHandler, playerMP, (Runnable) () -> {
+        // 1. Integrated server (Singleplayer)
+        MinecraftServer server = MinecraftServer.getServer();
+        if (server != null && server.getConfigurationManager() != null
+                && holoServerEventHandler != null && scheduleMethod != null && handleLookedAtBlockMethod != null) {
+            EntityPlayerMP playerMP = server.getConfigurationManager().func_152612_a(mc.thePlayer.getCommandSenderName());
+            if (playerMP != null && playerMP.worldObj instanceof WorldServer) {
+                final MovingObjectPosition mopCopy = new MovingObjectPosition(
+                        hit.blockX, hit.blockY, hit.blockZ, hit.sideHit, hit.mop.hitVec, true);
                 try {
-                    if (playerMP.worldObj instanceof WorldServer ws) {
-                        handleLookedAtBlockMethod.invoke(holoServerEventHandler, ws, playerMP, mopCopy);
-                    }
+                    scheduleMethod.invoke(holoServerEventHandler, playerMP, (Runnable) () -> {
+                        try {
+                            if (playerMP.worldObj instanceof WorldServer ws) {
+                                handleLookedAtBlockMethod.invoke(holoServerEventHandler, ws, playerMP, mopCopy);
+                            }
+                        } catch (Throwable ignored) {}
+                    });
                 } catch (Throwable ignored) {}
-            });
-        } catch (Throwable ignored) {}
+                return;
+            }
+        }
+
+        // 2. Dedicated server: send look packet aimed from player's server eye to the target block
+        // without altering the local client camera, so ServerEventHandler's raycast hits it.
+        if (mc.thePlayer.sendQueue != null) {
+            double dx = (hit.blockX + 0.5D) - mc.thePlayer.posX;
+            double dy = (hit.blockY + 0.5D) - (mc.thePlayer.posY + mc.thePlayer.getEyeHeight());
+            double dz = (hit.blockZ + 0.5D) - mc.thePlayer.posZ;
+            double horiz = Math.sqrt(dx * dx + dz * dz);
+            if (horiz > 1.0e-4D || Math.abs(dy) > 1.0e-4D) {
+                float aimYaw = (float) (Math.atan2(dz, dx) * 180.0D / Math.PI) - 90.0F;
+                float aimPitch = (float) -(Math.atan2(dy, horiz) * 180.0D / Math.PI);
+                mc.thePlayer.sendQueue.addToSendQueue(
+                        new C03PacketPlayer.C05PacketPlayerLook(aimYaw, aimPitch, mc.thePlayer.onGround));
+            }
+        }
     }
 
     public void renderVisor(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
@@ -154,7 +187,7 @@ public final class VRHoloInventoryRenderer {
         }
 
         if (eyeIndex == 0 && hit.isTileEntity()) {
-            requestIntegratedServerSync(mc, hit);
+            requestServerSyncIfMissing(mc, hit);
         }
 
         MovingObjectPosition savedMop = mc.objectMouseOver;
