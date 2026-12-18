@@ -125,10 +125,40 @@ public final class VRHoloInventoryRenderer {
         }
         MovingObjectPosition savedMop = mc.objectMouseOver;
         int savedGuiScale = mc.gameSettings.guiScale;
+        double savedPosX = mc.thePlayer.posX;
+        double savedPosY = mc.thePlayer.posY;
+        double savedPosZ = mc.thePlayer.posZ;
+        double savedPrevPosX = mc.thePlayer.prevPosX;
+        double savedPrevPosY = mc.thePlayer.prevPosY;
+        double savedPrevPosZ = mc.thePlayer.prevPosZ;
+        float savedYaw = mc.thePlayer.rotationYaw;
+        float savedPrevYaw = mc.thePlayer.prevRotationYaw;
+        float savedPitch = mc.thePlayer.rotationPitch;
+        float savedPrevPitch = mc.thePlayer.prevRotationPitch;
+        int savedSideHit = (vrMop != null) ? vrMop.sideHit : -1;
+
         capturingNative = true;
         try {
             if (vrMop != null) {
                 mc.objectMouseOver = vrMop;
+                if (vrMop.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+                    // Pin virtual viewer 2.5m straight in front of the +Z face so HoloInventory
+                    // renders a static, un-distorted, constant-scale hologram into the FBO.
+                    vrMop.sideHit = 3;
+                    double vx = vrMop.blockX + 0.5D;
+                    double vy = vrMop.blockY + 0.5D - mc.thePlayer.getEyeHeight();
+                    double vz = vrMop.blockZ + 0.5D + 2.5D;
+                    mc.thePlayer.posX = vx;
+                    mc.thePlayer.prevPosX = vx;
+                    mc.thePlayer.posY = vy;
+                    mc.thePlayer.prevPosY = vy;
+                    mc.thePlayer.posZ = vz;
+                    mc.thePlayer.prevPosZ = vz;
+                    mc.thePlayer.rotationYaw = 180.0F;
+                    mc.thePlayer.prevRotationYaw = 180.0F;
+                    mc.thePlayer.rotationPitch = 0.0F;
+                    mc.thePlayer.prevRotationPitch = 0.0F;
+                }
             }
             mc.displayWidth = FBO_W;
             mc.displayHeight = FBO_H;
@@ -139,6 +169,19 @@ public final class VRHoloInventoryRenderer {
         } catch (Throwable ignored) {
         } finally {
             capturingNative = false;
+            if (vrMop != null) {
+                vrMop.sideHit = savedSideHit;
+            }
+            mc.thePlayer.posX = savedPosX;
+            mc.thePlayer.posY = savedPosY;
+            mc.thePlayer.posZ = savedPosZ;
+            mc.thePlayer.prevPosX = savedPrevPosX;
+            mc.thePlayer.prevPosY = savedPrevPosY;
+            mc.thePlayer.prevPosZ = savedPrevPosZ;
+            mc.thePlayer.rotationYaw = savedYaw;
+            mc.thePlayer.prevRotationYaw = savedPrevYaw;
+            mc.thePlayer.rotationPitch = savedPitch;
+            mc.thePlayer.prevRotationPitch = savedPrevPitch;
             mc.objectMouseOver = savedMop;
             mc.gameSettings.guiScale = savedGuiScale;
             panel.endCapture(mc);

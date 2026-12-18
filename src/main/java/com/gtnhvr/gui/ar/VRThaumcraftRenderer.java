@@ -1,5 +1,6 @@
 package com.gtnhvr.gui.ar;
 
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnhvr.OpenXRRuntime;
 import com.gtnhvr.VRControllerHandler;
 import com.gtnhvr.settings.VRClientSettings;
@@ -7,71 +8,55 @@ import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.StatCollector;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Stereoscopic 3D AR renderer for Thaumcraft Aura Nodes, Aspect Containers, and Goggles of Revealing.
- * Uses reflection against Thaumcraft API interfaces so GTNH-VR compiles cleanly even without Thaumcraft
- * on the compile classpath, while supporting full runtime inspection in GTNH 2.9.0.
+ * Renders Thaumcraft aspect indicators and scan progress directly onto the purple glass
+ * of the handheld Thaumometer in VR (no separate floating text window).
  */
 @Lwjgl3Aware
 public final class VRThaumcraftRenderer {
 
     private static final VRThaumcraftRenderer INSTANCE = new VRThaumcraftRenderer();
 
-    private static final int GUI_W = 188;
-    private static final int GUI_H = 114;
+    private static final int GUI_W = 128;
+    private static final int GUI_H = 96;
     private static final int FBO_W = GUI_W * 3;
     private static final int FBO_H = GUI_H * 3;
 
     public static final class AspectEntry {
         public final String tag;
-        public final String displayName;
         public final int amount;
         public final int color;
 
-        public AspectEntry(String tag, String displayName, int amount, int color) {
+        public AspectEntry(String tag, int amount, int color) {
             this.tag = tag;
-            this.displayName = displayName;
             this.amount = amount;
             this.color = color;
         }
     }
 
     private final VRArPanelRenderer panel = new VRArPanelRenderer();
-    private final VRArPanelRenderer.SmoothFollowState followState = new VRArPanelRenderer.SmoothFollowState();
 
     private boolean hasActiveData = false;
-    private String headerTitle = "Aura Node";
-    private String subTitle = "";
+    private float scanProgress = 0.0F;
     private final List<AspectEntry> aspects = new ArrayList<>();
-
-    private double targetWorldX = 0.0D;
-    private double targetWorldY = 0.0D;
-    private double targetWorldZ = 0.0D;
-
-    private long lastSeenTick = -1L;
-    private float currentAlpha = 0.0F;
 
     private static boolean reflectionInit = false;
     private static Class<?> clsINode;
     private static Class<?> clsIAspectContainer;
-    private static Class<?> clsIGoggles;
-    private static Class<?> clsIRevealer;
-    private static Method mGetNodeType;
-    private static Method mGetNodeModifier;
     private static Method mGetAspects;
     private static Method mAspectListGetAspects;
     private static Method mAspectListGetAmount;
-    private static Method mAspectGetName;
     private static Method mAspectGetTag;
     private static Method mAspectGetColor;
 
@@ -86,57 +71,29 @@ public final class VRThaumcraftRenderer {
         reflectionInit = true;
         try {
             clsINode = Class.forName("thaumcraft.api.nodes.INode");
-            mGetNodeType = clsINode.getMethod("getNodeType");
-            mGetNodeModifier = clsINode.getMethod("getNodeModifier");
         } catch (Throwable ignored) {}
-
         try {
             clsIAspectContainer = Class.forName("thaumcraft.api.aspects.IAspectContainer");
             mGetAspects = clsIAspectContainer.getMethod("getAspects");
         } catch (Throwable ignored) {}
-
-        try {
-            clsIGoggles = Class.forName("thaumcraft.api.nodes.IGoggles");
-        } catch (Throwable ignored) {}
-
-        try {
-            clsIRevealer = Class.forName("thaumcraft.api.IRevealer");
-        } catch (Throwable ignored) {}
-
         try {
             Class<?> clsAspectList = Class.forName("thaumcraft.api.aspects.AspectList");
             Class<?> clsAspect = Class.forName("thaumcraft.api.aspects.Aspect");
             mAspectListGetAspects = clsAspectList.getMethod("getAspects");
             mAspectListGetAmount = clsAspectList.getMethod("getAmount", clsAspect);
-            mAspectGetName = clsAspect.getMethod("getName");
             mAspectGetTag = clsAspect.getMethod("getTag");
             mAspectGetColor = clsAspect.getMethod("getColor");
         } catch (Throwable ignored) {}
     }
 
-    public static boolean canPlayerSeeAspects(Minecraft mc) {
-        if (mc == null || mc.thePlayer == null) return false;
-        initReflection();
-
-        ItemStack helm = mc.thePlayer.getCurrentArmor(3);
-        if (isRevealerItem(helm)) return true;
-
-        ItemStack held = mc.thePlayer.getCurrentEquippedItem();
-        return isRevealerItem(held);
-    }
-
-    private static boolean isRevealerItem(ItemStack stack) {
+    public static boolean isThaumometerStack(ItemStack stack) {
         if (stack == null || stack.getItem() == null) return false;
-        Object item = stack.getItem();
-        if (clsIGoggles != null && clsIGoggles.isInstance(item)) return true;
-        if (clsIRevealer != null && clsIRevealer.isInstance(item)) return true;
-        String name = stack.getUnlocalizedName();
-        return name != null && (name.contains("Goggles") || name.contains("Thaumometer"));
+        String unloc = stack.getUnlocalizedName();
+        String cls = stack.getItem().getClass().getName();
+        return (unloc != null && unloc.toLowerCase().contains("thaumometer"))
+                || cls.contains("ItemThaumometer");
     }
 
-    /**
-     * Returns the active controller hand world position for Thaumcraft vis drain beam redirection.
-     */
     public static Vector3f getWandHandWorldPos(float partialTicks) {
         VRControllerHandler handler = VRControllerHandler.getInstance();
         return VRClientSettings.leftHanded
@@ -153,81 +110,42 @@ public final class VRThaumcraftRenderer {
             hasActiveData = false;
             return;
         }
-        if (VRClientSettings.arDisplayMode == ArDisplayMode.AT_BLOCK) {
-            // In AT_BLOCK mode, native Thaumcraft Goggles & Aura Node world rendering handles display
+
+        boolean holdingThaumo = isThaumometerStack(mc.thePlayer.getHeldItem());
+        if (!holdingThaumo) {
             hasActiveData = false;
-            followState.reset();
             return;
         }
 
-        long nowTick = mc.theWorld.getTotalWorldTime();
-        boolean found = false;
-
-        if (canPlayerSeeAspects(mc)) {
-            VRTargetInspector.TargetHit hit = VRTargetInspector.inspect(mc, partialTicks);
-            if (hit != null && hit.isTileEntity() && hit.tileEntity != null) {
-                found = extractThaumcraftData(hit);
+        scanProgress = 0.0F;
+        if (mc.thePlayer.isUsingItem() && isThaumometerStack(mc.thePlayer.getItemInUse())) {
+            int maxUse = mc.thePlayer.getItemInUse().getMaxItemUseDuration();
+            int used = maxUse - mc.thePlayer.getItemInUseCount();
+            if (maxUse > 0) {
+                scanProgress = Math.max(0.0F, Math.min(1.0F, (float) used / 32.0F));
             }
-        }
-
-        if (found) {
-            lastSeenTick = nowTick;
-            currentAlpha = 1.0F;
-        } else if (hasActiveData && lastSeenTick >= 0L) {
-            long lostTicks = Math.max(0L, nowTick - lastSeenTick);
-            if (lostTicks <= 10L) {
-                currentAlpha = 1.0F;
-            } else if (lostTicks < 20L) {
-                currentAlpha = Math.max(0.0F, 1.0F - (float) (lostTicks - 10L) / 10.0F);
-            } else {
-                currentAlpha = 0.0F;
-                hasActiveData = false;
-                followState.reset();
-            }
-        } else {
-            currentAlpha = 0.0F;
-            hasActiveData = false;
-        }
-
-        if (hasActiveData && currentAlpha > 0.01F) {
-            renderToFbo(mc);
-            boolean smooth = (VRClientSettings.arDisplayMode == ArDisplayMode.VISOR_HUD_SMOOTH_FOLLOW);
-            float dist = Math.max(0.5F, VRClientSettings.arVisorHudDistance);
-            panel.updateVisorPose(hmdPos, hmdRot, dist, -0.14F, smooth, VRClientSettings.arVisorFollowSpeed, followState);
-        }
-    }
-
-    private boolean extractThaumcraftData(VRTargetInspector.TargetHit hit) {
-        initReflection();
-        TileEntity te = hit.tileEntity;
-        if (te == null || clsIAspectContainer == null || !clsIAspectContainer.isInstance(te)) {
-            return false;
         }
 
         aspects.clear();
-        targetWorldX = hit.blockX + 0.5D;
-        targetWorldY = hit.blockY + 1.25D;
-        targetWorldZ = hit.blockZ + 0.5D;
-
-        boolean isNode = (clsINode != null && clsINode.isInstance(te));
-        if (isNode) {
-            headerTitle = "Aura Node";
-            String typeStr = "NORMAL";
-            String modStr = "";
-            try {
-                Object typeObj = mGetNodeType.invoke(te);
-                if (typeObj != null) typeStr = typeObj.toString();
-                Object modObj = mGetNodeModifier.invoke(te);
-                if (modObj != null && !"NONE".equals(modObj.toString())) {
-                    modStr = " (" + modObj + ")";
-                }
-            } catch (Throwable ignored) {}
-            subTitle = typeStr + modStr;
-        } else {
-            headerTitle = "Aspect Container";
-            subTitle = hit.blockX + ", " + hit.blockY + ", " + hit.blockZ;
+        VRTargetInspector.TargetHit hit = VRTargetInspector.inspect(mc, partialTicks);
+        if (hit != null && hit.isTileEntity() && hit.tileEntity != null) {
+            extractAspects(hit.tileEntity);
         }
 
+        if (aspects.isEmpty() && scanProgress <= 0.01F) {
+            hasActiveData = false;
+            return;
+        }
+
+        hasActiveData = true;
+        renderToFbo(mc);
+    }
+
+    private void extractAspects(TileEntity te) {
+        initReflection();
+        if (te == null || clsIAspectContainer == null || !clsIAspectContainer.isInstance(te)) {
+            return;
+        }
         try {
             Object aspectList = mGetAspects.invoke(te);
             if (aspectList != null && mAspectListGetAspects != null) {
@@ -238,23 +156,12 @@ public final class VRThaumcraftRenderer {
                         int amt = (Integer) mAspectListGetAmount.invoke(aspectList, asp);
                         if (amt <= 0) continue;
                         String tag = String.valueOf(mAspectGetTag.invoke(asp));
-                        String name = String.valueOf(mAspectGetName.invoke(asp));
-                        String locKey = "tc.aspect." + tag;
-                        String loc = StatCollector.translateToLocal(locKey);
-                        String display = (loc != null && !loc.equals(locKey)) ? loc : name;
                         int color = (Integer) mAspectGetColor.invoke(asp);
-                        aspects.add(new AspectEntry(tag, display, amt, color));
+                        aspects.add(new AspectEntry(tag, amt, color));
                     }
                 }
             }
         } catch (Throwable ignored) {}
-
-        if (aspects.isEmpty() && !isNode) {
-            return false;
-        }
-
-        hasActiveData = true;
-        return true;
     }
 
     private void renderToFbo(Minecraft mc) {
@@ -264,69 +171,86 @@ public final class VRThaumcraftRenderer {
         try {
             FontRenderer fr = mc.fontRenderer;
 
-            // Thaumcraft arcane purple/gold AR panel
-            Gui.drawRect(0, 0, GUI_W, GUI_H, 0xCC160F24);
-            Gui.drawRect(0, 0, GUI_W, 2, 0xFFB87CFF);
-            Gui.drawRect(0, GUI_H - 2, GUI_W, GUI_H, 0xFFB87CFF);
-            Gui.drawRect(0, 0, 2, GUI_H, 0xFFB87CFF);
-            Gui.drawRect(GUI_W - 2, 0, GUI_W, GUI_H, 0xFFB87CFF);
+            // Compact aspect badges rendered directly onto the purple glass (transparent background)
+            int cols = 3;
+            int cellW = 38;
+            int cellH = 28;
+            int startX = 8;
+            int startY = 10;
 
-            Gui.drawRect(2, 2, GUI_W - 2, 18, 0xAA2A1944);
-            fr.drawStringWithShadow(headerTitle, 8, 6, 0xFFEEDDFF);
+            int maxShow = Math.min(aspects.size(), 6);
+            for (int i = 0; i < maxShow; i++) {
+                AspectEntry entry = aspects.get(i);
+                int col = i % cols;
+                int row = i / cols;
+                int cx = startX + col * cellW;
+                int cy = startY + row * cellH;
 
-            int y = 22;
-            if (subTitle != null && !subTitle.isEmpty()) {
-                fr.drawStringWithShadow(subTitle, 8, y, 0xFFFFD875);
-                y += 12;
+                int badgeColor = 0xDD000000 | (entry.color & 0x00FFFFFF);
+                Gui.drawRect(cx + 6, cy, cx + 26, cy + 16, badgeColor);
+                String shortTag = entry.tag.length() > 3 ? entry.tag.substring(0, 3).toUpperCase() : entry.tag.toUpperCase();
+                fr.drawStringWithShadow(shortTag, cx + 8, cy + 4, 0xFFFFFFFF);
+
+                String amtStr = String.valueOf(entry.amount);
+                fr.drawStringWithShadow(amtStr, cx + 16 - fr.getStringWidth(amtStr) / 2, cy + 18, 0xFFEEDDFF);
             }
 
-            if (aspects.isEmpty()) {
-                fr.drawStringWithShadow("No aspects", 8, y + 4, 0xFFAAAAAA);
-            } else {
-                int maxToShow = Math.min(aspects.size(), 6);
-                for (int i = 0; i < maxToShow; i++) {
-                    AspectEntry entry = aspects.get(i);
-                    int swatchColor = 0xFF000000 | (entry.color & 0x00FFFFFF);
-                    Gui.drawRect(8, y + 1, 16, y + 9, swatchColor);
-                    fr.drawStringWithShadow(entry.displayName, 20, y + 1, 0xFFFFFFFF);
-                    String amtStr = String.valueOf(entry.amount);
-                    fr.drawStringWithShadow(amtStr, GUI_W - 10 - fr.getStringWidth(amtStr), y + 1, 0xFFE0C8FF);
-                    y += 12;
-                }
+            if (scanProgress > 0.01F) {
+                int barW = GUI_W - 24;
+                int barX = 12;
+                int barY = GUI_H - 14;
+                Gui.drawRect(barX, barY, barX + barW, barY + 6, 0xAA220A38);
+                Gui.drawRect(barX, barY, barX + Math.round(barW * scanProgress), barY + 6, 0xFFD980FF);
             }
         } finally {
             panel.endCapture(mc);
         }
     }
 
+    /**
+     * Renders the captured aspect badges directly inside the purple glass frame of the Thaumometer
+     * in its local model space (called from {@link com.gtnhvr.gui.VRHandRenderer}).
+     */
+    public void renderOnThaumometerGlass() {
+        if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arThaumcraft) return;
+        if (!hasActiveData || panel.getTextureId() == 0) return;
+
+        GLStateManager.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        GLStateManager.glPushMatrix();
+        try {
+            GLStateManager.glDisable(GL11.GL_LIGHTING);
+            GLStateManager.glDisable(GL11.GL_CULL_FACE);
+            GLStateManager.glEnable(GL11.GL_TEXTURE_2D);
+            GLStateManager.glEnable(GL11.GL_BLEND);
+            GLStateManager.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GLStateManager.glEnable(GL11.GL_DEPTH_TEST);
+            GLStateManager.glDepthMask(false);
+
+            GLStateManager.glBindTexture(GL11.GL_TEXTURE_2D, panel.getTextureId());
+            GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 0.95F);
+
+            // Positioned at the center of scanner.obj's purple glass lens (0.5, 0.5, 0.5)
+            float hw = 0.34F;
+            float hh = 0.26F;
+            Tessellator tess = Tessellator.instance;
+            tess.startDrawingQuads();
+            tess.addVertexWithUV(0.5D - hw, 0.5D - hh, 0.53D, 0.0D, 0.0D);
+            tess.addVertexWithUV(0.5D + hw, 0.5D - hh, 0.53D, 1.0D, 0.0D);
+            tess.addVertexWithUV(0.5D + hw, 0.5D + hh, 0.53D, 1.0D, 1.0D);
+            tess.addVertexWithUV(0.5D - hw, 0.5D + hh, 0.53D, 0.0D, 1.0D);
+            tess.draw();
+        } finally {
+            GLStateManager.glDepthMask(true);
+            GLStateManager.glPopMatrix();
+            GLStateManager.glPopAttrib();
+        }
+    }
+
     public void renderWorld(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
-        // AT_BLOCK uses native Thaumcraft 6-DoF world rendering via MixinThaumcraftRenderEventHandler / MixinThaumcraftTileNodeRenderer
+        // Native Thaumcraft 6-DoF world rendering handles Aura Nodes & Goggles of Revealing tags
     }
 
     public void renderVisor(int eyeIndex, Minecraft mc, Vector3f hmdPos, Quaternionf hmdRot, float partialTicks) {
-        if (!OpenXRRuntime.isVRStereoActive() || !VRClientSettings.arThaumcraft) {
-            return;
-        }
-        if (VRClientSettings.arDisplayMode == ArDisplayMode.AT_BLOCK || !hasActiveData || currentAlpha <= 0.01F) {
-            return;
-        }
-
-        boolean smooth = (VRClientSettings.arDisplayMode == ArDisplayMode.VISOR_HUD_SMOOTH_FOLLOW);
-        float dist = Math.max(0.5F, VRClientSettings.arVisorHudDistance);
-        float widthMeters = 0.54F * VRClientSettings.arVisorHudScale;
-        float heightMeters = widthMeters * ((float) GUI_H / (float) GUI_W);
-
-        panel.renderOnVisor(
-                hmdPos,
-                hmdRot,
-                dist,
-                -0.14F,
-                widthMeters,
-                heightMeters,
-                currentAlpha,
-                smooth,
-                VRClientSettings.arVisorFollowSpeed,
-                followState
-        );
+        // Aspects are rendered directly on the purple Thaumometer glass, not in a separate Visor window
     }
 }
