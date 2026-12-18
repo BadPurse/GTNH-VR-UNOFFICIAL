@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.lang.reflect.Field;
 import java.nio.FloatBuffer;
@@ -95,6 +96,15 @@ public abstract class MixinHoloInventoryRenderer {
         dst.clear();
         dst.put(gtnhvr$tmpArr);
         dst.rewind();
+    }
+
+    @Inject(method = "distance", at = @At("RETURN"), cancellable = true, remap = false, require = 0)
+    private void gtnhvr$preventCloseDistanceCutoffInVR(CallbackInfoReturnable<Double> cir) {
+        if (OpenXRRuntime.isVRStereoActive() && VRClientSettings.arHoloInventory && VRHoloInventoryRenderer.isInStereoEyePass()) {
+            if (cir.getReturnValueD() < 2.0D) {
+                cir.setReturnValue(2.0D);
+            }
+        }
     }
 
     @ModifyVariable(method = "doRenderHologram", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false, require = 0)
