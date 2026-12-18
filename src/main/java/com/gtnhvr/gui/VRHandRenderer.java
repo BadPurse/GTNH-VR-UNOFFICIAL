@@ -600,89 +600,17 @@ public final class VRHandRenderer {
         }
     }
 
-    /**
-     * Renders the upright floating preview item in room space for grab-to-calibrate settings.
-     */
-    public static void renderFloatingPreviewItem(Minecraft mc, ItemStack stack, Vector3f pos, Quaternionf rot, float scale) {
-        if (mc == null || stack == null || stack.getItem() == null || pos == null || rot == null) return;
-        GLStateManager.glPushMatrix();
-        GLStateManager.glTranslatef(pos.x, pos.y, pos.z);
-        applyQuaternionRotation(rot);
-        GLStateManager.glScalef(scale, scale, scale);
-
-        GLStateManager.glEnable(GL11.GL_BLEND);
-        GLStateManager.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GLStateManager.glEnable(GL11.GL_ALPHA_TEST);
-        GLStateManager.glAlphaFunc(GL11.GL_GREATER, 0.1F);
-        GLStateManager.glDisable(GL11.GL_CULL_FACE);
-        GLStateManager.glEnable(GL11.GL_DEPTH_TEST);
-        GLStateManager.glDepthFunc(GL11.GL_LEQUAL);
-        GLStateManager.glDepthMask(true);
-        GLStateManager.glEnable(GL12.GL_RESCALE_NORMAL);
-        RenderHelper.enableStandardItemLighting();
-        GLStateManager.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-
-        try {
-            renderItemModelOnly(mc, stack, isThaumometer(stack));
-        } catch (Throwable ignored) {}
-
-        RenderHelper.disableStandardItemLighting();
-        GLStateManager.glDisable(GL12.GL_RESCALE_NORMAL);
-        GLStateManager.glDisable(GL11.GL_ALPHA_TEST);
-        GLStateManager.glPopMatrix();
-    }
-
-    private static void renderItemModelOnly(Minecraft mc, ItemStack heldItem, boolean isThaumo) {
-        net.minecraftforge.client.IItemRenderer customRenderer =
-                net.minecraftforge.client.MinecraftForgeClient.getItemRenderer(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED_FIRST_PERSON);
-        if (customRenderer == null) {
-            customRenderer = net.minecraftforge.client.MinecraftForgeClient.getItemRenderer(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED);
-        }
-
-        if (customRenderer != null) {
-            mc.getTextureManager().bindTexture(mc.getTextureManager().getResourceLocation(heldItem.getItemSpriteNumber()));
-            RenderBlocks rb = RenderBlocks.getInstance();
-            if (rb == null && mc.theWorld != null) {
-                rb = new RenderBlocks(mc.theWorld);
-            }
-            net.minecraftforge.client.IItemRenderer.ItemRenderType renderType =
-                    isThaumo ? net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED
-                             : (customRenderer.handleRenderType(heldItem, net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED_FIRST_PERSON)
-                                    ? net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED_FIRST_PERSON
-                                    : net.minecraftforge.client.IItemRenderer.ItemRenderType.EQUIPPED);
-
-            if (customRenderer.shouldUseRenderHelper(renderType, heldItem, net.minecraftforge.client.IItemRenderer.ItemRendererHelper.EQUIPPED_BLOCK)) {
-                GLStateManager.glPushMatrix();
-                GLStateManager.glTranslatef(-0.5F, -0.5F, -0.5F);
-                customRenderer.renderItem(renderType, heldItem, rb, mc.thePlayer);
-                GLStateManager.glPopMatrix();
-            } else {
-                customRenderer.renderItem(renderType, heldItem, rb, mc.thePlayer);
-            }
-            if (isThaumo) {
-                com.gtnhvr.gui.ar.VRThaumcraftRenderer.getInstance().renderOnThaumometerGlass();
-            }
-        } else if (RenderManager.instance != null && RenderManager.instance.itemRenderer != null) {
-            int passes = heldItem.getItem().getRenderPasses(heldItem.getItemDamage());
-            for (int pass = 0; pass < passes; ++pass) {
-                int color = heldItem.getItem().getColorFromItemStack(heldItem, pass);
-                float cr = (float) (color >> 16 & 255) / 255.0F;
-                float cg = (float) (color >> 8 & 255) / 255.0F;
-                float cb = (float) (color & 255) / 255.0F;
-                GLStateManager.glColor4f(cr, cg, cb, 1.0F);
-                gtnhvr$renderHeldStackWithBowTension(mc, heldItem, pass);
-            }
-        }
-    }
-
     private static void renderHeldItem(Vector3f pos, Quaternionf rot, boolean isRight, Minecraft mc) {
         if (mc == null) return;
         ItemStack preview = com.gtnhvr.gui.settings.categories.controls.VRSettingsItemOffsets.getActivePreviewItem();
-        ItemStack heldItem = (preview != null)
-                ? preview
-                : (isRight
+        ItemStack heldItem;
+        if (preview != null) {
+            heldItem = preview;
+        } else {
+            heldItem = isRight
                     ? (mc.thePlayer != null ? mc.thePlayer.getHeldItem() : null)
-                    : VRHotbarSelector.getInstance().getOffhandItemStack(mc));
+                    : VRHotbarSelector.getInstance().getOffhandItemStack(mc);
+        }
 
         if (heldItem == null || heldItem.getItem() == null) return;
 
@@ -806,20 +734,8 @@ public final class VRHandRenderer {
                         GLStateManager.glRotatef(-25.4F, 1.0F, 0.0F, 0.0F);
                         break;
                     }
+                    case TOOL:
                     case TINKER: {
-                        // Position at fist, scale, align handle, then rotate around the tool's own handle axis
-                        GLStateManager.glTranslatef(handX + offset.posX, 0.015F + offset.posY, -0.015F + offset.posZ);
-                        GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
-                        GLStateManager.glScalef(offset.scale, offset.scale, offset.scale);
-                        GLStateManager.glTranslatef(0.250F, -0.754F, -1.068F);
-                        GLStateManager.glRotatef(37.2F, 0.0F, 1.0F, 0.0F);
-                        GLStateManager.glRotatef(-35.4F, 1.0F, 0.0F, 0.0F);
-                        if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);
-                        if (offset.pitch != 0.0F) GLStateManager.glRotatef(offset.pitch, 1.0F, 0.0F, 0.0F);
-                        if (offset.roll != 0.0F) GLStateManager.glRotatef(offset.roll, 0.0F, 0.0F, 1.0F);
-                        break;
-                    }
-                    case TOOL: {
                         GLStateManager.glTranslatef(handX + offset.posX, 0.015F + offset.posY, -0.015F + offset.posZ);
                         GLStateManager.glRotatef(handCant, 0.0F, 0.0F, 1.0F);
                         if (offset.yaw != 0.0F) GLStateManager.glRotatef(offset.yaw, 0.0F, 1.0F, 0.0F);

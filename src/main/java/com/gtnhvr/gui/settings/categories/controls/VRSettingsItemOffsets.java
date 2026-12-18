@@ -210,15 +210,7 @@ public class VRSettingsItemOffsets extends VROptionsSet {
     }
 
     private ItemHandOffset getActiveOffset() {
-        return VRClientSettings.getHandOffset(currentCategory, true);
-    }
-
-    private void syncSymmetric(java.util.function.Consumer<ItemHandOffset> rightUpdater, java.util.function.Consumer<ItemHandOffset> leftUpdater) {
-        ItemHandOffset right = VRClientSettings.getHandOffset(currentCategory, true);
-        ItemHandOffset left = VRClientSettings.getHandOffset(currentCategory, false);
-        rightUpdater.accept(right);
-        leftUpdater.accept(left);
-        VRClientSettings.save();
+        return VRClientSettings.getHandOffset(currentCategory, currentHand == HandTarget.RIGHT);
     }
 
     @Override
@@ -239,9 +231,20 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 I18n.format("visor.options.item_offsets.category.tooltip")
         ));
 
-        // Row 0 RIGHT: Preview item switcher
+        // Row 0 RIGHT: Hand switcher (Right / Left)
         widgets.add(new OptionWidget.ButtonWidget(
                 OptionWidgetPosition.RIGHT, 0,
+                () -> "§6" + I18n.format("visor.options.item_offsets.hand", currentHand.getDisplayName()),
+                () -> {
+                    currentHand = (currentHand == HandTarget.RIGHT) ? HandTarget.LEFT : HandTarget.RIGHT;
+                    this.init();
+                },
+                I18n.format("visor.options.item_offsets.hand.tooltip")
+        ));
+
+        // Row 1 LEFT: Preview item switcher
+        widgets.add(new OptionWidget.ButtonWidget(
+                OptionWidgetPosition.LEFT, 1,
                 () -> "§b" + I18n.format("visor.options.item_offsets.preview_item", getActivePreviewItemName()),
                 () -> {
                     cyclePreviewItem();
@@ -250,90 +253,110 @@ public class VRSettingsItemOffsets extends VROptionsSet {
                 I18n.format("visor.options.item_offsets.preview_item.tooltip")
         ));
 
-        // Row 1 LEFT: Symmetric Scale (0.05 to 2.00)
+        // Row 1 RIGHT: Scale (0.05 to 2.00)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 1,
+                OptionWidgetPosition.RIGHT, 1,
                 I18n.format("visor.options.item_offsets.scale"),
                 0.05f, 2.00f, 0.01f,
                 () -> getActiveOffset().scale,
-                v -> syncSymmetric(r -> r.scale = v, l -> l.scale = v),
+                v -> {
+                    getActiveOffset().scale = v;
+                    VRClientSettings.save();
+                },
                 v -> String.format("%.2f", v),
                 I18n.format("visor.options.item_offsets.scale.tooltip")
         ));
 
-        // Row 1 RIGHT: Pos X (-0.500m to +0.500m, mirrored to left hand)
+        // Row 2 LEFT: Pos X (-0.500m to +0.500m)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 1,
+                OptionWidgetPosition.LEFT, 2,
                 I18n.format("visor.options.item_offsets.pos_x"),
                 -0.500f, 0.500f, 0.005f,
                 () -> getActiveOffset().posX,
-                v -> syncSymmetric(r -> r.posX = v, l -> l.posX = -v),
+                v -> {
+                    getActiveOffset().posX = v;
+                    VRClientSettings.save();
+                },
                 v -> String.format("%.3f m", v),
                 I18n.format("visor.options.item_offsets.pos_x.tooltip")
         ));
 
-        // Row 2 LEFT: Pos Y (-0.500m to +0.500m)
+        // Row 2 RIGHT: Pos Y (-0.500m to +0.500m)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 2,
+                OptionWidgetPosition.RIGHT, 2,
                 I18n.format("visor.options.item_offsets.pos_y"),
                 -0.500f, 0.500f, 0.005f,
                 () -> getActiveOffset().posY,
-                v -> syncSymmetric(r -> r.posY = v, l -> l.posY = v),
+                v -> {
+                    getActiveOffset().posY = v;
+                    VRClientSettings.save();
+                },
                 v -> String.format("%.3f m", v),
                 I18n.format("visor.options.item_offsets.pos_y.tooltip")
         ));
 
-        // Row 2 RIGHT: Pos Z (-0.500m to +0.500m)
+        // Row 3 LEFT: Pos Z (-0.500m to +0.500m)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 2,
+                OptionWidgetPosition.LEFT, 3,
                 I18n.format("visor.options.item_offsets.pos_z"),
                 -0.500f, 0.500f, 0.005f,
                 () -> getActiveOffset().posZ,
-                v -> syncSymmetric(r -> r.posZ = v, l -> l.posZ = v),
+                v -> {
+                    getActiveOffset().posZ = v;
+                    VRClientSettings.save();
+                },
                 v -> String.format("%.3f m", v),
                 I18n.format("visor.options.item_offsets.pos_z.tooltip")
         ));
 
-        // Row 3 LEFT: Pitch (-180° to +180°)
+        // Row 3 RIGHT: Pitch (-180° to +180°)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 3,
+                OptionWidgetPosition.RIGHT, 3,
                 I18n.format("visor.options.item_offsets.pitch"),
                 -180.0f, 180.0f, 1.0f,
                 () -> getActiveOffset().pitch,
-                v -> syncSymmetric(r -> r.pitch = v, l -> l.pitch = v),
+                v -> {
+                    getActiveOffset().pitch = v;
+                    VRClientSettings.save();
+                },
                 v -> String.format("%.0f°", v),
                 I18n.format("visor.options.item_offsets.pitch.tooltip")
         ));
 
-        // Row 3 RIGHT: Yaw (-180° to +180°, mirrored to left hand)
+        // Row 4 LEFT: Yaw (-180° to +180°)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.RIGHT, 3,
+                OptionWidgetPosition.LEFT, 4,
                 I18n.format("visor.options.item_offsets.yaw"),
                 -180.0f, 180.0f, 1.0f,
                 () -> getActiveOffset().yaw,
-                v -> syncSymmetric(r -> r.yaw = v, l -> l.yaw = -v),
+                v -> {
+                    getActiveOffset().yaw = v;
+                    VRClientSettings.save();
+                },
                 v -> String.format("%.0f°", v),
                 I18n.format("visor.options.item_offsets.yaw.tooltip")
         ));
 
-        // Row 4 LEFT: Roll (-180° to +180°, mirrored to left hand)
+        // Row 4 RIGHT: Roll (-180° to +180°)
         widgets.add(new OptionWidget.SliderWidget(
-                OptionWidgetPosition.LEFT, 4,
+                OptionWidgetPosition.RIGHT, 4,
                 I18n.format("visor.options.item_offsets.roll"),
                 -180.0f, 180.0f, 1.0f,
                 () -> getActiveOffset().roll,
-                v -> syncSymmetric(r -> r.roll = v, l -> l.roll = -v),
+                v -> {
+                    getActiveOffset().roll = v;
+                    VRClientSettings.save();
+                },
                 v -> String.format("%.0f°", v),
                 I18n.format("visor.options.item_offsets.roll.tooltip")
         ));
 
-        // Row 5 LEFT: Reset defaults symmetrically for both hands
+        // Row 5 LEFT: Reset defaults for current category & hand
         widgets.add(new OptionWidget.ButtonWidget(
                 OptionWidgetPosition.LEFT, 5,
                 () -> "§c" + I18n.format("visor.options.item_offsets.reset"),
                 () -> {
-                    VRClientSettings.resetHandOffset(currentCategory, true);
-                    VRClientSettings.resetHandOffset(currentCategory, false);
+                    VRClientSettings.resetHandOffset(currentCategory, currentHand == HandTarget.RIGHT);
                     VRClientSettings.save();
                     this.init();
                 },
